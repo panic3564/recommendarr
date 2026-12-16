@@ -71,7 +71,11 @@ export function syncRecommendationScheduler() {
         }
 
         addLog({ level: 'INFO', message: 'Automated schedule triggered recommendation engine', source: 'scheduler' });
-        await runRecommendationEngine(undefined, 'scheduled');
+        try {
+            await runRecommendationEngine(undefined, 'scheduled');
+        } catch (err) {
+            addLog({ level: 'ERROR', message: `Scheduled run failed: ${(err as Error).message}`, source: 'scheduler' });
+        }
     });
 
     addLog({ level: 'INFO', message: `Scheduler registered with cron ${scheduler.cronSchedule}`, source: 'scheduler' });

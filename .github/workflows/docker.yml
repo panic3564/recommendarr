@@ -40,7 +40,6 @@ jobs:
             type=semver,pattern={{major}}
             type=ref,event=branch
             type=sha
-            type=raw,value=latest
 
       - name: Build and push
         uses: docker/build-push-action@v6

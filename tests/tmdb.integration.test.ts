@@ -149,9 +149,9 @@ describe('TMDb Live Integration Tests', () => {
              expect(result).toEqual([]);
         });
 
-        it('should fallback gracefully in getRecommendationsForItem if ID search fails', async () => {
-             const result = await getRecommendationsForItem({ title: 'Unknown', mediaType: 'movie' });
-             expect(result).toEqual([]);
+        it('should throw in getRecommendationsForItem if ID search finds no matches', async () => {
+             await expect(getRecommendationsForItem({ title: 'Unknown', mediaType: 'movie' }))
+                 .rejects.toThrow('TMDB could not find any matches');
         });
     });
     

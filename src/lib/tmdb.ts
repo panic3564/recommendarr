@@ -162,8 +162,7 @@ export async function getRecommendationsForItem(
         if (result) {
             tmdbId = result.id;
         } else {
-            addLog({ level: 'WARN', message: `Could not find TMDb ID for "${item.title}"`, source: 'tmdb' });
-            return [];
+            throw new Error(`TMDB could not find any matches for "${item.title}" (${type})`);
         }
     }
 

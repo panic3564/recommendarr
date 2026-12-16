@@ -263,13 +263,21 @@ export async function runRecommendationEngine(
             });
         }
 
+        const tmdbFailures: string[] = [];
         for (const item of sampledItems) {
             try {
                 const recs = await getRecommendationsForItem(item, maxPerItem);
                 allTmdbRecs.push(...recs);
             } catch (err) {
+                tmdbFailures.push(`"${item.title}": ${(err as Error).message}`);
                 result.errors.push(`TMDb error for "${item.title}": ${(err as Error).message}`);
             }
+        }
+
+        if (allTmdbRecs.length === 0 && sampledItems.length > 0) {
+            const msg = `TMDB could not find matches for any of the ${sampledItems.length} sampled watched items. Check your TMDB API key and that the media server titles are recognizable. Failures: ${tmdbFailures.join('; ')}`;
+            addLog({ level: 'ERROR', message: msg, source: 'engine' });
+            throw new Error(msg);
         }
 
         // Step 2b: Filter-driven discovery via TMDb /discover endpoint

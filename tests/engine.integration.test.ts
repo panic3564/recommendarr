@@ -78,6 +78,21 @@ describe('Engine Integration Tests (Hybrid Mocking)', () => {
             const searchResult: SearchTmdbResult = { id: 999, overview: 'Yes', release_date: '2023-01-01', poster_path: '/poster.jpg', vote_average: 7, genre_ids: [28] };
             vi.spyOn(tmdb, 'searchTmdb').mockResolvedValue(searchResult);
             vi.spyOn(tmdb, 'getTmdbExternalIds').mockResolvedValue({ tvdb_id: 1234 });
+            vi.spyOn(tmdb, 'getRecommendationsForItem').mockResolvedValue([
+                {
+                    title: 'Recommended Movie',
+                    mediaType: 'movie',
+                    tmdbId: 999,
+                    source: 'tmdb',
+                    status: 'pending',
+                    overview: 'Test overview',
+                    posterUrl: 'https://image.tmdb.org/t/p/w500/poster.jpg',
+                    genres: ['Action'],
+                    voteAverage: 7,
+                    year: 2023,
+                    language: 'en',
+                },
+            ]);
         });
 
         it('should successfully execute a full engine run', async () => {
@@ -131,7 +146,21 @@ describe('Engine Integration Tests (Hybrid Mocking)', () => {
                 feedbackReasons: {},
                 summary: '',
             });
-            vi.spyOn(tmdb, 'getRecommendationsForItem').mockResolvedValue([]);
+            vi.spyOn(tmdb, 'getRecommendationsForItem').mockResolvedValue([
+                {
+                    title: 'TMDB Rec',
+                    mediaType: 'movie',
+                    tmdbId: 100,
+                    source: 'tmdb',
+                    status: 'pending',
+                    overview: 'TMDB overview',
+                    posterUrl: 'https://image.tmdb.org/t/p/w500/history.jpg',
+                    genres: ['Action'],
+                    voteAverage: 8,
+                    year: 2010,
+                    language: 'en',
+                },
+            ]);
             vi.spyOn(tmdb, 'discoverByFilters').mockResolvedValue([]);
             vi.spyOn(tmdb, 'discoverByKeywords').mockResolvedValue([]);
             vi.spyOn(tmdb, 'discoverByCrew').mockResolvedValue([]);
@@ -196,6 +225,43 @@ describe('Engine Integration Tests (Hybrid Mocking)', () => {
             const result = await runRecommendationEngine();
             expect(result.errors.length).toBeGreaterThan(0);
             expect(result.errors[0]).toContain('Failed to fetch watch history');
+        });
+    });
+
+    describe('TMDB Zero Matches Failure', () => {
+        beforeEach(() => {
+            const realCfg = config.getConfig();
+            vi.spyOn(config, 'getConfig').mockReturnValue({
+                ...realCfg,
+                scheduler: { ...realCfg.scheduler, autoAdd: false },
+                ai: { ...realCfg.ai, enabled: false },
+            } as AppConfig);
+
+            vi.spyOn(radarr, 'getAllRadarrMovies').mockResolvedValue([]);
+            vi.spyOn(sonarr, 'getAllSonarrSeries').mockResolvedValue([]);
+            vi.spyOn(mediaServer, 'createMediaServerConnector').mockReturnValue(createMockConnector(mockHistory));
+            vi.spyOn(database, 'addRecommendation').mockImplementation((r) => r);
+            vi.spyOn(database, 'getFeedbackProfile').mockReturnValue({
+                rejectedTitles: [],
+                preferredGenres: [],
+                avoidedGenres: [],
+                preferredMediaTypes: [],
+                avoidedMediaTypes: [],
+                feedbackReasons: {},
+                summary: '',
+            });
+            vi.spyOn(tmdb, 'getRecommendationsForItem').mockRejectedValue(
+                new Error('TMDB could not find any matches for "The Matrix" (movie)')
+            );
+        });
+
+        it('should throw when TMDB finds 0 matches for all sampled items', async () => {
+            await expect(runRecommendationEngine()).rejects.toThrow('TMDB could not find matches for any of the');
+        });
+
+        it('should reset isRunning after the failure', async () => {
+            await expect(runRecommendationEngine()).rejects.toThrow();
+            expect(getIsRunning()).toBe(false);
         });
     });
 

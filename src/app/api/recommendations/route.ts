@@ -60,6 +60,9 @@ export async function PATCH(request: Request) {
                 notes: body.feedbackNotes as string | undefined,
             });
             return NextResponse.json({ success: true, message: 'Recommendation rejected' });
+        } else if (action === 'already_watched') {
+            updateRecommendationStatus(id, 'rejected', { reason: 'already_watched' });
+            return NextResponse.json({ success: true, message: 'Marked as already watched' });
         } else if (action === 'pending') {
             updateRecommendationStatus(id, 'pending');
             return NextResponse.json({ success: true, message: 'Recommendation reset to pending' });

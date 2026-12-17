@@ -172,6 +172,7 @@ export function getConfig() {
     tmdb: {
       apiKey: get('tmdb_api_key', 'TMDB_API_KEY', ''),
       baseUrl: 'https://api.themoviedb.org/3',
+      watchRegion: get('watch_region', 'WATCH_REGION', 'US'),
     },
     ai: {
       enabled: get('ai_enabled', 'AI_ENABLED', 'false') === 'true',
@@ -239,6 +240,11 @@ export function getConfigWithOverrides(overrides: Record<string, string> = {}): 
       ...config.seerr,
       url: withFallback(overrides.seerr_url, config.seerr.url),
       apiKey: withFallback(overrides.seerr_api_key, config.seerr.apiKey),
+    },
+    tmdb: {
+      ...config.tmdb,
+      apiKey: withFallback(overrides.tmdb_api_key, config.tmdb.apiKey),
+      watchRegion: withFallback(overrides.watch_region, config.tmdb.watchRegion),
     },
     ai: {
       ...config.ai,

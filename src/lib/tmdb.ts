@@ -254,7 +254,8 @@ export async function discoverByFilters(
 
             if (filters.providers && filters.providers.length > 0) {
                 params.with_watch_providers = filters.providers.join('|');
-                params.watch_region = 'US'; // TMDb requires region when filtering by providers
+                // TMDb requires a region when filtering by providers
+                params.watch_region = getConfig().tmdb.watchRegion;
             }
 
             if (genreIds.length > 0) {

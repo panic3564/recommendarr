@@ -93,6 +93,28 @@ export async function lookupSeriesByTerm(term: string): Promise<Record<string, u
     }
 }
 
+// Resolve a tag name to a Sonarr tag ID, creating the tag if it doesn't exist.
+// Returns null when no tag is configured or resolution fails.
+async function resolveTagId(client: AxiosInstance, tagName: string): Promise<number | null> {
+    const name = tagName.trim();
+    if (!name) return null;
+
+    try {
+        const res = await client.get('/api/v3/tag');
+        const existing = (res.data || []).find(
+            (t: { id: number; label: string }) => t.label?.toLowerCase() === name.toLowerCase()
+        );
+        if (existing) return existing.id;
+
+        const created = await client.post('/api/v3/tag', { label: name });
+        addLog({ level: 'INFO', message: `Created Sonarr tag "${name}"`, source: 'sonarr' });
+        return created.data?.id ?? null;
+    } catch (err) {
+        addLog({ level: 'WARN', message: `Could not resolve Sonarr tag "${name}": ${(err as Error).message}`, source: 'sonarr' });
+        return null;
+    }
+}
+
 export async function addSeriesToSonarr(
     tvdbId: number,
     qualityProfileId?: number,
@@ -115,7 +137,8 @@ export async function addSeriesToSonarr(
 
         const client = getClient();
         const cfg = getConfig();
-        const payload = {
+        const tagId = await resolveTagId(client, cfg.sonarr.tag);
+        const payload: Record<string, unknown> = {
             ...seriesData,
             qualityProfileId: qualityProfileId || cfg.sonarr.qualityProfileId,
             rootFolderPath: rootFolderPath || cfg.sonarr.rootFolder,
@@ -124,6 +147,9 @@ export async function addSeriesToSonarr(
                 searchForMissingEpisodes: searchForContent !== undefined ? searchForContent : true,
             },
         };
+        if (tagId !== null) {
+            payload.tags = [tagId];
+        }
 
         await client.post('/api/v3/series', payload);
         addLog({

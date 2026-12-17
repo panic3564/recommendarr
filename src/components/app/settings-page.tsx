@@ -433,6 +433,19 @@ export function SettingsPage({
                                 </select>
                             </label>
                         )}
+
+                        <label className="field-row">
+                            <span>Tag for added series</span>
+                            <input
+                                type="text"
+                                value={formData.sonarr_tag}
+                                onChange={(event) => updateField('sonarr_tag', event.target.value)}
+                                placeholder="Leave empty to add without a tag"
+                            />
+                        </label>
+                        <p className="helper-copy">
+                            When Recommendarr adds a series directly to Sonarr, this tag is applied (created in Sonarr if missing). Requests routed through Seerr are not tagged.
+                        </p>
                     </section>
 
                     <section className="settings-card">
@@ -487,6 +500,19 @@ export function SettingsPage({
                                 </select>
                             </label>
                         )}
+
+                        <label className="field-row">
+                            <span>Tag for added movies</span>
+                            <input
+                                type="text"
+                                value={formData.radarr_tag}
+                                onChange={(event) => updateField('radarr_tag', event.target.value)}
+                                placeholder="Leave empty to add without a tag"
+                            />
+                        </label>
+                        <p className="helper-copy">
+                            When Recommendarr adds a movie directly to Radarr, this tag is applied (created in Radarr if missing). Requests routed through Seerr are not tagged.
+                        </p>
                     </section>
 
                     <section className="settings-card">

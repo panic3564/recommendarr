@@ -38,10 +38,12 @@ export interface SettingsFormData {
     sonarr_api_key: string;
     sonarr_quality_profile_id: string;
     sonarr_root_folder: string;
+    sonarr_tag: string;
     radarr_url: string;
     radarr_api_key: string;
     radarr_quality_profile_id: string;
     radarr_root_folder: string;
+    radarr_tag: string;
     seerr_url: string;
     seerr_api_key: string;
     ai_enabled: string;
@@ -197,10 +199,12 @@ export const DEFAULT_SETTINGS_FORM: SettingsFormData = {
     sonarr_api_key: '',
     sonarr_quality_profile_id: '',
     sonarr_root_folder: '',
+    sonarr_tag: '',
     radarr_url: '',
     radarr_api_key: '',
     radarr_quality_profile_id: '',
     radarr_root_folder: '',
+    radarr_tag: '',
     seerr_url: '',
     seerr_api_key: '',
     ai_enabled: 'false',

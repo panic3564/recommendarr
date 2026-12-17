@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FeedbackProfile, Recommendation } from '@/lib/types';
 import { formatFeedbackReason, getLearningHighlights, getRecommendationSignals } from './utils';
 
@@ -25,6 +25,13 @@ export function RecommendationDetail({
 }: RecommendationDetailProps) {
     const [trailerKey, setTrailerKey] = useState<string | null>(null);
     const [trailerLoading, setTrailerLoading] = useState(false);
+
+    // Reset trailer state when switching to another recommendation so a
+    // previously loaded trailer is never shown under the wrong title
+    useEffect(() => {
+        setTrailerKey(null);
+        setTrailerLoading(false);
+    }, [recommendation?.id]);
     const resolvedEmptyState = emptyState || {
         kicker: 'Triage Workspace',
         title: 'Select a recommendation',

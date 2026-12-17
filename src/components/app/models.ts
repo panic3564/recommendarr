@@ -33,6 +33,10 @@ export interface SettingsFormData {
     media_server_url: string;
     media_server_api_key: string;
     media_server_user_id: string;
+    floppy_enabled: string;
+    floppy_url: string;
+    floppy_api_key: string;
+    watch_history_precedence: string;
     tmdb_api_key: string;
     sonarr_url: string;
     sonarr_api_key: string;
@@ -189,11 +193,21 @@ export const SCHEDULE_PRESETS = [
     { value: '0 */6 * * *', label: 'Every 6 hours' },
 ];
 
+export const WATCH_HISTORY_PRECEDENCE_OPTIONS: Array<{ value: string; label: string; hint: string }> = [
+    { value: 'media_server', label: 'Media server wins', hint: 'On conflicts the media server entry is kept; Floppy only adds titles the server doesn’t have.' },
+    { value: 'floppy', label: 'Floppy wins', hint: 'On conflicts the Floppy entry is kept; the media server only adds titles Floppy doesn’t have.' },
+    { value: 'merge', label: 'Merge both', hint: 'Combine both sources — latest play date, summed play counts, highest rating.' },
+];
+
 export const DEFAULT_SETTINGS_FORM: SettingsFormData = {
     media_server_type: 'plex',
     media_server_url: '',
     media_server_api_key: '',
     media_server_user_id: '',
+    floppy_enabled: 'false',
+    floppy_url: '',
+    floppy_api_key: '',
+    watch_history_precedence: 'media_server',
     tmdb_api_key: '',
     sonarr_url: '',
     sonarr_api_key: '',

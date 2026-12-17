@@ -1,4 +1,5 @@
 import { createMediaServerConnector } from './media-server';
+import { getFloppyWatchHistory, isFloppyConfigured, mergeWatchHistory } from './floppy';
 import { getRecommendationsForItem, getTmdbExternalIds, searchTmdb, discoverByFilters, getTmdbCredits, searchTmdbKeyword, discoverByKeywords, discoverByCrew } from './tmdb';
 import { getAiRecommendations, generateTasteProfile, TasteProfile } from './ai-recommender';
 import { addMovieToRadarr, getAllRadarrMovies } from './radarr';
@@ -196,13 +197,34 @@ export async function runRecommendationEngine(
             addLog({ level: 'WARN', message: `Could not load Seerr requests: ${(err as Error).message}`, source: 'engine' });
         }
 
-        // Step 1: Fetch watch history
+        // Step 1: Fetch watch history (media server, optionally merged with Floppy)
         const connector = createMediaServerConnector();
         let watchHistory: WatchedItem[];
 
         try {
             const cfg = getConfig();
-            watchHistory = await connector.getWatchHistory(cfg.app.watchHistoryLimit);
+            let history = await connector.getWatchHistory(cfg.app.watchHistoryLimit);
+
+            if (isFloppyConfigured(cfg.floppy)) {
+                try {
+                    const floppyHistory = await getFloppyWatchHistory(cfg.app.watchHistoryLimit, cfg.floppy);
+                    const precedence = cfg.watchHistory?.precedence || 'media_server';
+                    history = mergeWatchHistory(history, floppyHistory, precedence);
+                    addLog({
+                        level: 'INFO',
+                        message: `🌀 Floppy contributed ${floppyHistory.length} watched items — merged total ${history.length} (precedence: ${precedence})`,
+                        source: 'engine',
+                    });
+                } catch (err) {
+                    addLog({
+                        level: 'WARN',
+                        message: `Floppy watch history unavailable: ${(err as Error).message}. Continuing with media server history only.`,
+                        source: 'engine',
+                    });
+                }
+            }
+
+            watchHistory = history;
             result.watchedCount = watchHistory.length;
             // Add watched titles to the exclusion set
             for (const w of watchHistory) {

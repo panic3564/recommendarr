@@ -27,6 +27,14 @@ export async function GET() {
                     apiKey: config.mediaServer.apiKey ? '••••' + config.mediaServer.apiKey.slice(-4) : '',
                     hasApiKey: !!config.mediaServer.apiKey,
                 },
+                floppy: {
+                    enabled: config.floppy.enabled,
+                    url: config.floppy.url,
+                    hasApiKey: !!config.floppy.apiKey,
+                },
+                watchHistory: {
+                    precedence: config.watchHistory.precedence,
+                },
                 sonarr: {
                     url: config.sonarr.url,
                     apiKey: config.sonarr.apiKey ? '••••' + config.sonarr.apiKey.slice(-4) : '',

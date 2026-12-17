@@ -69,6 +69,14 @@ export interface MediaServerConfig {
     plexToken?: string;
 }
 
+export type WatchHistoryPrecedence = 'media_server' | 'floppy' | 'merge';
+
+export interface FloppyConfig {
+    enabled: boolean;
+    url: string;
+    apiKey: string;
+}
+
 export interface SonarrSeries {
     id?: number;
     title: string;

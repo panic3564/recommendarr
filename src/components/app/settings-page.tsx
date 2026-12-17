@@ -5,7 +5,7 @@ import { AutomationPanel } from './automation-panel';
 import { HealthBadge } from './health-badge';
 import { NotificationPanel } from './notification-panel';
 import type { ConnectionResult, DashboardSummary, SettingsFormData, SettingsTabId } from './models';
-import { DEFAULT_SETTINGS_FORM, SETTINGS_TABS } from './models';
+import { DEFAULT_SETTINGS_FORM, SETTINGS_TABS, WATCH_HISTORY_PRECEDENCE_OPTIONS } from './models';
 import { SECRET_SETTINGS_KEYS } from '@/lib/settings-keys';
 import { buildFeedbackImpactSummary, getFeedbackReasonBreakdown, getSchedulePreset } from './utils';
 
@@ -67,6 +67,7 @@ export function SettingsPage({
                 setSchedulePreset(getSchedulePreset(merged.cron_schedule));
                 setSecretFlags({
                     media_server_api_key: Boolean(data.config?.mediaServer?.hasApiKey),
+                    floppy_api_key: Boolean(data.config?.floppy?.hasApiKey),
                     sonarr_api_key: Boolean(data.config?.sonarr?.hasApiKey),
                     radarr_api_key: Boolean(data.config?.radarr?.hasApiKey),
                     seerr_api_key: Boolean(data.config?.seerr?.hasApiKey),
@@ -217,6 +218,10 @@ export function SettingsPage({
     const radarrRootFolders = discovery.radarrRootFolders.length > 0 ? discovery.radarrRootFolders : (connResults.radarr?.data?.rootFolders || []);
 
     const mediaStatus = serviceHealth(connResults.mediaServer, Boolean(formData.media_server_url && (formData.media_server_api_key || secretFlags.media_server_api_key)));
+    const floppyStatus = serviceHealth(
+        connResults.floppy,
+        formData.floppy_enabled === 'true' && Boolean(formData.floppy_url && (formData.floppy_api_key || secretFlags.floppy_api_key))
+    );
     const sonarrStatus = serviceHealth(connResults.sonarr, Boolean(formData.sonarr_url && (formData.sonarr_api_key || secretFlags.sonarr_api_key)));
     const radarrStatus = serviceHealth(connResults.radarr, Boolean(formData.radarr_url && (formData.radarr_api_key || secretFlags.radarr_api_key)));
     const seerrStatus = serviceHealth(connResults.seerr, Boolean(formData.seerr_url && (formData.seerr_api_key || secretFlags.seerr_api_key)));
@@ -343,6 +348,77 @@ export function SettingsPage({
                                     ))}
                                 </select>
                             </label>
+                        )}
+                    </section>
+
+                    <section className="settings-card">
+                        <div className="section-heading">
+                            <div>
+                                <p className="section-kicker">Optional Tracker</p>
+                                <h3>Floppy</h3>
+                            </div>
+                            <div className="section-health-row">
+                                <HealthBadge label={floppyStatus.label} status={floppyStatus.status} />
+                                {formData.floppy_enabled === 'true' && (
+                                    <button className="btn btn-ghost btn-sm" onClick={() => handleTest('floppy')} disabled={connResults.floppy?.testing}>
+                                        {connResults.floppy?.testing ? 'Testing...' : 'Test connection'}
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+
+                        <label className="toggle-card">
+                            <div>
+                                <strong>Merge watch history from Floppy</strong>
+                                <p>Combine the media server history with your Floppy tracker, which can also include things watched outside the media server.</p>
+                            </div>
+                            <input
+                                type="checkbox"
+                                checked={formData.floppy_enabled === 'true'}
+                                onChange={(event) => updateField('floppy_enabled', event.target.checked ? 'true' : 'false')}
+                            />
+                        </label>
+
+                        {formData.floppy_enabled === 'true' && (
+                            <>
+                                <div className="settings-grid two">
+                                    <label className="field-row">
+                                        <span>Floppy URL</span>
+                                        <input
+                                            type="text"
+                                            value={formData.floppy_url}
+                                            onChange={(event) => updateField('floppy_url', event.target.value)}
+                                            placeholder="http://192.168.1.100:8000"
+                                        />
+                                    </label>
+                                    <label className="field-row">
+                                        <span>API token</span>
+                                        <input
+                                            type="password"
+                                            value={formData.floppy_api_key}
+                                            onChange={(event) => updateField('floppy_api_key', event.target.value)}
+                                            placeholder={secretFlags.floppy_api_key ? 'Configured — leave blank to keep' : 'Settings → Access & Tokens → API Token'}
+                                        />
+                                    </label>
+                                </div>
+
+                                <label className="field-row">
+                                    <span>When Floppy and the media server disagree</span>
+                                    <select
+                                        value={formData.watch_history_precedence}
+                                        onChange={(event) => updateField('watch_history_precedence', event.target.value)}
+                                    >
+                                        {WATCH_HISTORY_PRECEDENCE_OPTIONS.map((option) => (
+                                            <option key={option.value} value={option.value}>
+                                                {option.label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </label>
+                                <p className="helper-copy">
+                                    {WATCH_HISTORY_PRECEDENCE_OPTIONS.find((option) => option.value === formData.watch_history_precedence)?.hint}
+                                </p>
+                            </>
                         )}
                     </section>
 

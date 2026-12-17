@@ -1,11 +1,11 @@
 import { createMediaServerConnector } from './media-server';
 import { getFloppyWatchHistory, isFloppyConfigured, mergeWatchHistory } from './floppy';
-import { getRecommendationsForItem, getTmdbExternalIds, searchTmdb, discoverByFilters, getTmdbCredits, searchTmdbKeyword, discoverByKeywords, discoverByCrew } from './tmdb';
+import { getRecommendationsForItem, getTmdbExternalIds, searchTmdb, discoverByFilters, getTmdbCredits, searchTmdbKeyword, discoverByKeywords, discoverByCrew, GENRE_MAP } from './tmdb';
 import { getAiRecommendations, generateTasteProfile, TasteProfile } from './ai-recommender';
 import { addMovieToRadarr, getAllRadarrMovies } from './radarr';
 import { addSeriesToSonarr, getAllSonarrSeries } from './sonarr';
 import { isSeerrConfigured, getAllSeerrRequestedTmdbIds, requestMovieOnSeerr, requestSeriesOnSeerr } from './seerr';
-import { addRecommendation, addLog, getFeedbackProfile, getRecommendations, updateRecommendationStatus } from './database';
+import { addRecommendation, addLog, getFeedbackProfile, getRecommendations, recommendationExists, updateRecommendationStatus } from './database';
 import { getConfig } from './config';
 import { notifyRunResult } from './notifications';
 import type { FeedbackProfile, Recommendation, WatchedItem } from './types';
@@ -393,6 +393,7 @@ export async function runRecommendationEngine(
             .toSorted((a, b) => scoreRecommendation(b, feedbackProfile, preferredLanguages) - scoreRecommendation(a, feedbackProfile, preferredLanguages));
         const seen = new Set<string>();
         const uniqueRecs: Recommendation[] = [];
+        let newCount = 0;
 
         // Cache TMDb title lookups within this run so repeated titles don't re-hit the API
         const tmdbLookupCache = new Map<string, Awaited<ReturnType<typeof searchTmdb>>>();
@@ -423,17 +424,7 @@ export async function runRecommendationEngine(
                         : undefined);
                     rec.voteAverage = rec.voteAverage || tmdbResult.vote_average;
                     rec.genres = rec.genres?.length ? rec.genres : (
-                        tmdbResult.genre_ids?.map((id: number) => {
-                            const GENRE_MAP: Record<number, string> = {
-                                28: 'Action', 12: 'Adventure', 16: 'Animation', 35: 'Comedy',
-                                80: 'Crime', 99: 'Documentary', 18: 'Drama', 10751: 'Family',
-                                14: 'Fantasy', 36: 'History', 27: 'Horror', 10402: 'Music',
-                                9648: 'Mystery', 10749: 'Romance', 878: 'Sci-Fi', 53: 'Thriller',
-                                10752: 'War', 37: 'Western', 10759: 'Action & Adventure',
-                                10765: 'Sci-Fi & Fantasy',
-                            };
-                            return GENRE_MAP[id] || '';
-                        }).filter(Boolean)
+                        tmdbResult.genre_ids?.map((id: number) => GENRE_MAP[id] || '').filter(Boolean)
                     );
                     rec.year = rec.year || (tmdbResult.release_date
                         ? parseInt(tmdbResult.release_date.substring(0, 4))
@@ -524,13 +515,17 @@ export async function runRecommendationEngine(
                 }
             }
 
-            // Save to DB
-            addRecommendation(rec);
-            uniqueRecs.push(rec);
+            // Save to DB — keep the returned record so the id is available for
+            // the auto-add status update below (addRecommendation dedups by
+            // tmdb_id and returns the existing row for known titles)
+            const alreadyStored = rec.tmdbId ? recommendationExists(rec.tmdbId, rec.mediaType) : false;
+            const saved = addRecommendation(rec);
+            uniqueRecs.push(saved);
+            if (!alreadyStored) newCount++;
         }
 
-        result.totalNew = uniqueRecs.length;
-        addLog({ level: 'INFO', message: `💾 Saved ${uniqueRecs.length} new unique recommendations`, source: 'engine' });
+        result.totalNew = newCount;
+        addLog({ level: 'INFO', message: `💾 Saved ${newCount} new unique recommendations`, source: 'engine' });
 
         // Step 5: Auto-add if configured
         const schedulerCfg = getConfig().scheduler;

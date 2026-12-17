@@ -137,6 +137,14 @@ export function addRecommendation(rec: Recommendation): Recommendation {
     return { ...rec, id };
 }
 
+export function recommendationExists(tmdbId: number, mediaType: Recommendation['mediaType']): boolean {
+    const db = getDatabase();
+    const row = db.prepare(
+        'SELECT id FROM recommendations WHERE tmdb_id = ? AND media_type = ?'
+    ).get(tmdbId, mediaType);
+    return !!row;
+}
+
 export function getRecommendations(status?: Recommendation['status'] | Recommendation['status'][], limit = 50, offset = 0): Recommendation[] {
     const db = getDatabase();
     let query = 'SELECT * FROM recommendations';

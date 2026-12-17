@@ -245,6 +245,7 @@ Every UI setting has an env-var equivalent. Precedence: **Web UI (SQLite) → en
 | `FLOPPY_API_KEY` | — | Floppy API token (Settings → Access & Tokens → API Token) |
 | `WATCH_HISTORY_PRECEDENCE` | `media_server` | Conflict resolution between media server and Floppy: `media_server`, `floppy`, or `merge` |
 | `TMDB_API_KEY` | — | TMDb API key (required) |
+| `WATCH_REGION` | `US` | ISO 3166-1 region used for streaming-provider availability filters |
 | `SONARR_URL` / `SONARR_API_KEY` | — | Sonarr connection |
 | `SONARR_QUALITY_PROFILE_ID` | `1` | Default quality profile for direct adds |
 | `SONARR_ROOT_FOLDER` | `/tv` | Default root folder for direct adds |

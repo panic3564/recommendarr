@@ -24,7 +24,7 @@ export async function GET() {
                 mediaServer: {
                     type: config.mediaServer.type,
                     url: config.mediaServer.url,
-                    apiKey: config.mediaServer.apiKey ? '••••' + config.mediaServer.apiKey.slice(-4) : '',
+                    apiKey: '',
                     hasApiKey: !!config.mediaServer.apiKey,
                 },
                 floppy: {
@@ -37,24 +37,24 @@ export async function GET() {
                 },
                 sonarr: {
                     url: config.sonarr.url,
-                    apiKey: config.sonarr.apiKey ? '••••' + config.sonarr.apiKey.slice(-4) : '',
+                    apiKey: '',
                     hasApiKey: !!config.sonarr.apiKey,
                 },
                 radarr: {
                     url: config.radarr.url,
-                    apiKey: config.radarr.apiKey ? '••••' + config.radarr.apiKey.slice(-4) : '',
+                    apiKey: '',
                     hasApiKey: !!config.radarr.apiKey,
                 },
                 seerr: {
                     url: config.seerr.url,
-                    apiKey: config.seerr.apiKey ? '••••' + config.seerr.apiKey.slice(-4) : '',
+                    apiKey: '',
                     hasApiKey: !!config.seerr.apiKey,
                     configured: !!(config.seerr.url && config.seerr.apiKey),
                 },
                 ai: {
                     enabled: config.ai.enabled,
                     providerUrl: config.ai.providerUrl,
-                    apiKey: config.ai.apiKey ? '••••' + config.ai.apiKey.slice(-4) : '',
+                    apiKey: '',
                     hasApiKey: !!config.ai.apiKey,
                     model: config.ai.model,
                 },

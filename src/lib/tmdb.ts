@@ -43,7 +43,7 @@ interface TmdbCredits {
 }
 
 // Genre ID map (TMDb standard)
-const GENRE_MAP: Record<number, string> = {
+export const GENRE_MAP: Record<number, string> = {
     28: 'Action', 12: 'Adventure', 16: 'Animation', 35: 'Comedy',
     80: 'Crime', 99: 'Documentary', 18: 'Drama', 10751: 'Family',
     14: 'Fantasy', 36: 'History', 27: 'Horror', 10402: 'Music',
@@ -254,7 +254,8 @@ export async function discoverByFilters(
 
             if (filters.providers && filters.providers.length > 0) {
                 params.with_watch_providers = filters.providers.join('|');
-                params.watch_region = 'US'; // TMDb requires region when filtering by providers
+                // TMDb requires a region when filtering by providers
+                params.watch_region = getConfig().tmdb.watchRegion;
             }
 
             if (genreIds.length > 0) {

@@ -5,8 +5,10 @@ export async function GET(request: Request) {
     try {
         const { searchParams } = new URL(request.url);
         const level = searchParams.get('level') || undefined;
-        const limit = parseInt(searchParams.get('limit') || '100', 10) || 100;
-        const offset = parseInt(searchParams.get('offset') || '0', 10) || 0;
+        const limitParam = parseInt(searchParams.get('limit') || '100', 10);
+        const offsetParam = parseInt(searchParams.get('offset') || '0', 10);
+        const limit = Number.isNaN(limitParam) ? 100 : Math.max(1, limitParam);
+        const offset = Number.isNaN(offsetParam) ? 0 : Math.max(0, offsetParam);
 
         const logs = getLogs(level, limit, offset);
         return NextResponse.json({ logs });

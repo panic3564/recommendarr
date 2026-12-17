@@ -20,10 +20,8 @@
 - **Automation**: Built-in cron scheduler with schedule presets and a next-run preview, plus optional **auto-add** that sends new recommendations straight to Seerr/Sonarr/Radarr without manual triage.
 - **Notifications**: Run summaries and error alerts via **Discord** webhooks and/or **Telegram** bots, with per-event toggles.
 - **Guided Setup Wizard**: A discovery-first, 6-step onboarding UI that tests each connection and auto-fills users, quality profiles, and root folders, with a final review screen.
-- **UI-Driven Configuration**: No complex `.env` files to manage. Settings are editable from the web UI and persisted in a lightweight SQLite database. Secrets are never sent to the browser in plaintext — leave a secret field blank to keep the stored value.
+- **UI-Driven Configuration**: Settings are editable from the web UI and persisted in a lightweight SQLite database. Secrets are never sent to the browser in plaintext — leave a secret field blank to keep the stored value.
 - **Observability**: Dashboard with pipeline stats, last-run summary, approval rate and feedback signals; a full Logs page with level filtering and clearing.
-
----
 
 ## 🧠 How the Engine Works
 
@@ -37,8 +35,6 @@ Every run (manual from the Dashboard, or scheduled) follows the same pipeline:
 6. **AI blend (optional)** — Generates a psychological Taste Profile from your history and asks the LLM for new titles, with all active filters injected as hard constraints (including a strict "do not recommend rejected titles" list).
 7. **Scoring & dedup** — All candidates are scored (TMDb rating, AI bonus, feedback-profile genre/type boosts and penalties, language preference, rejected-title suppression), deduplicated by TMDb ID/title, and skipped if already in Radarr/Sonarr, already requested in Seerr, already watched, or previously rejected.
 8. **Save & optional auto-add** — Survivors are saved as `pending` recommendations. If auto-add is enabled, each is requested via Seerr or added directly to Sonarr/Radarr and marked `added`.
-
----
 
 ## 🖼 App Preview
 
@@ -84,8 +80,6 @@ Recommendarr supports **Plex**, **Jellyfin**, and **Emby** out of the box. Choos
 <td><img src="docs/setup-emby.png" alt="Emby Setup" width="300"></td>
 </tr>
 </table>
-
----
 
 ## 🚀 Getting Started
 
@@ -146,8 +140,6 @@ npm install
 npm run dev
 ```
 
----
-
 ## ⚙️ Initial Setup Wizard
 
 No matter which deployment method you choose, open your browser and navigate to:
@@ -165,8 +157,6 @@ On your first visit, you will be greeted by the **Setup Wizard**, which will wal
 Once setup is complete, settings are permanently saved to the `recommendarr.db` SQLite database inside your Docker volume.
 
 *If you ever need to change API keys or URLs later, simply click on the **Settings** tab in the app.*
-
----
 
 ## 🔑 TMDb API Key (Required)
 
@@ -186,8 +176,6 @@ Provide the key in either of these ways:
    ```
 
 If both are set, the value saved in the Web UI takes precedence over the environment variable. Without a key, engine runs will log a warning, and a run fails outright if TMDb cannot match any watched titles.
-
----
 
 ## 🤖 AI Providers (OpenAI, Ollama, and other local LLMs)
 
@@ -216,8 +204,6 @@ The AI engine talks to any **OpenAI-compatible** `/v1/chat/completions` endpoint
 
 > **Model tips:** larger models give better JSON reasoning but need more RAM/VRAM and respond slower. `qwen2.5:7b` is a good starting point on modest hardware; try `qwen2.5:14b`, `llama3.1:8b`, or `mistral:7b` for different trade-offs. The model name you enter must exactly match a model pulled in Ollama (`ollama list`).
 
----
-
 ## 🗂 Settings Reference
 
 All settings live under the **Settings** tab, split into tabs. Values saved in the UI are stored in SQLite and take precedence over environment variables; defaults apply otherwise. Secret fields (API keys, tokens, webhook URLs) are masked in the UI and an empty value on save means "keep the existing one".
@@ -236,13 +222,9 @@ All settings live under the **Settings** tab, split into tabs. Values saved in t
 - With **Seerr configured**, approving a recommendation (or auto-add) creates a request in Seerr, which forwards it to Sonarr/Radarr using its own quality profiles, root folders, and search settings. The add modal skips profile/folder selection in this mode.
 - Without Seerr, approving opens a modal to choose the **quality profile**, **root folder**, and whether to **search immediately**, then adds the title directly to Radarr (movies, matched by title for correctness) or Sonarr (series, matched by title with TVDb fallback), applying your configured tag.
 
----
-
 ## 🔔 Notifications
 
 Enable Discord and/or Telegram under **Settings → Notifications** and press **Send test** to verify delivery. After each engine run (manual or scheduled) a summary is sent — watched items analyzed, TMDb/AI candidates, new recommendations saved, items added, and the latest error if any. Use the event toggles to notify only on run completion, only when new recommendations appear, and/or on errors.
-
----
 
 ## 🔧 Environment Variables
 
@@ -279,8 +261,6 @@ Every UI setting has an env-var equivalent. Precedence: **Web UI (SQLite) → en
 | `TELEGRAM_ENABLED` / `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | `false` / — / — | Telegram notifications |
 | `NOTIFY_ON_RUN_COMPLETE` / `NOTIFY_ON_NEW_RECOMMENDATIONS` / `NOTIFY_ON_ERRORS` | `true` | Per-event notification toggles |
 
----
-
 ## 💾 Data & Persistence
 
 All state lives in a single SQLite database (`DATABASE_PATH`, default `/app/data/recommendarr.db` in Docker) using WAL mode:
@@ -290,8 +270,6 @@ All state lives in a single SQLite database (`DATABASE_PATH`, default `/app/data
 - `logs` — engine, scheduler, connector, and notification activity (viewable and clearable on the Logs page).
 
 Back up the Docker volume (`recommendarr-data`) to preserve settings, history, and logs.
-
----
 
 ## 🔌 API Overview
 
@@ -310,15 +288,11 @@ The web UI talks to these internal API routes (all JSON):
 | `GET/DELETE /api/logs` | Read / clear logs |
 | `GET /api/media-image?path=` | Server-side image proxy so the Plex/Jellyfin/Emby token never reaches the browser |
 
----
-
 ## 🔒 Security Notes
 
 - Recommendarr ships **without authentication** — it is intended to be reachable only on your local network or behind a reverse proxy with auth. Do not expose it publicly.
 - Secret values are never returned to the browser in plaintext; the settings API only reports whether each secret is set (API keys are shown masked as `••••` + last 4 characters).
 - Plex/Jellyfin/Emby images are loaded through the server-side `/api/media-image` proxy so access tokens stay on the server.
-
----
 
 ## 🏗 Built With
 - [Next.js](https://nextjs.org/) (App Router, API routes, standalone Docker output)
@@ -338,8 +312,6 @@ npx vitest run    # tests
 ```
 
 Tests live in `tests/` and mix mocked integration tests (engine, AI recommender) with **live** TMDb tests that require a real `TMDB_API_KEY` (and `AI_API_KEY` for the AI live tests) in the environment — the same secrets are provided in CI. The GitHub Actions `Test` workflow runs typecheck + vitest on every PR and push to `main`; the `Docker` workflow builds and pushes multi-arch images on version tags.
-
----
 
 ## 🤝 Contribution
 Contributions, issues, and feature requests are welcome! Feel free to check the [issues page](https://github.com/panic3564/recommendarr/issues).

@@ -7,7 +7,12 @@ import { getConfig } from '@/lib/config';
 export async function GET(request: NextRequest) {
     const imagePath = request.nextUrl.searchParams.get('path') || '';
 
-    if (!imagePath.startsWith('/')) {
+    // This proxy attaches the stored media-server token, so only allow
+    // image endpoints (Plex thumbs / Jellyfin-Emby item images) — never
+    // arbitrary API paths that could return non-image data.
+    const isAllowedImagePath =
+        imagePath.startsWith('/library/') || imagePath.startsWith('/Items/');
+    if (!isAllowedImagePath || imagePath.includes('..')) {
         return NextResponse.json({ error: 'Invalid path' }, { status: 400 });
     }
 

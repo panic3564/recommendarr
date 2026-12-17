@@ -4,7 +4,7 @@ import { getAiRecommendations, generateTasteProfile, TasteProfile } from './ai-r
 import { addMovieToRadarr, getAllRadarrMovies } from './radarr';
 import { addSeriesToSonarr, getAllSonarrSeries } from './sonarr';
 import { isSeerrConfigured, getAllSeerrRequestedTmdbIds, requestMovieOnSeerr, requestSeriesOnSeerr } from './seerr';
-import { addRecommendation, addLog, getFeedbackProfile, getRecommendations, updateRecommendationStatus } from './database';
+import { addRecommendation, addLog, getFeedbackProfile, getRecommendations, recommendationExists, updateRecommendationStatus } from './database';
 import { getConfig } from './config';
 import { notifyRunResult } from './notifications';
 import type { FeedbackProfile, Recommendation, WatchedItem } from './types';
@@ -371,6 +371,7 @@ export async function runRecommendationEngine(
             .toSorted((a, b) => scoreRecommendation(b, feedbackProfile, preferredLanguages) - scoreRecommendation(a, feedbackProfile, preferredLanguages));
         const seen = new Set<string>();
         const uniqueRecs: Recommendation[] = [];
+        let newCount = 0;
 
         // Cache TMDb title lookups within this run so repeated titles don't re-hit the API
         const tmdbLookupCache = new Map<string, Awaited<ReturnType<typeof searchTmdb>>>();
@@ -502,13 +503,17 @@ export async function runRecommendationEngine(
                 }
             }
 
-            // Save to DB
-            addRecommendation(rec);
-            uniqueRecs.push(rec);
+            // Save to DB — keep the returned record so the id is available for
+            // the auto-add status update below (addRecommendation dedups by
+            // tmdb_id and returns the existing row for known titles)
+            const alreadyStored = rec.tmdbId ? recommendationExists(rec.tmdbId, rec.mediaType) : false;
+            const saved = addRecommendation(rec);
+            uniqueRecs.push(saved);
+            if (!alreadyStored) newCount++;
         }
 
-        result.totalNew = uniqueRecs.length;
-        addLog({ level: 'INFO', message: `💾 Saved ${uniqueRecs.length} new unique recommendations`, source: 'engine' });
+        result.totalNew = newCount;
+        addLog({ level: 'INFO', message: `💾 Saved ${newCount} new unique recommendations`, source: 'engine' });
 
         // Step 5: Auto-add if configured
         const schedulerCfg = getConfig().scheduler;

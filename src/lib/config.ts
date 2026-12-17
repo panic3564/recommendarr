@@ -156,12 +156,14 @@ export function getConfig() {
       apiKey: get('sonarr_api_key', 'SONARR_API_KEY', ''),
       qualityProfileId: parseInt(get('sonarr_quality_profile_id', 'SONARR_QUALITY_PROFILE_ID', '1'), 10),
       rootFolder: get('sonarr_root_folder', 'SONARR_ROOT_FOLDER', '/tv'),
+      tag: get('sonarr_tag', 'SONARR_TAG', ''),
     },
     radarr: {
       url: get('radarr_url', 'RADARR_URL', ''),
       apiKey: get('radarr_api_key', 'RADARR_API_KEY', ''),
       qualityProfileId: parseInt(get('radarr_quality_profile_id', 'RADARR_QUALITY_PROFILE_ID', '1'), 10),
       rootFolder: get('radarr_root_folder', 'RADARR_ROOT_FOLDER', '/movies'),
+      tag: get('radarr_tag', 'RADARR_TAG', ''),
     },
     seerr: {
       url: get('seerr_url', 'SEERR_URL', ''),
@@ -223,6 +225,7 @@ export function getConfigWithOverrides(overrides: Record<string, string> = {}): 
       apiKey: withFallback(overrides.sonarr_api_key, config.sonarr.apiKey),
       qualityProfileId: parseInteger(overrides.sonarr_quality_profile_id, config.sonarr.qualityProfileId),
       rootFolder: withFallback(overrides.sonarr_root_folder, config.sonarr.rootFolder),
+      tag: withFallback(overrides.sonarr_tag, config.sonarr.tag),
     },
     radarr: {
       ...config.radarr,
@@ -230,6 +233,7 @@ export function getConfigWithOverrides(overrides: Record<string, string> = {}): 
       apiKey: withFallback(overrides.radarr_api_key, config.radarr.apiKey),
       qualityProfileId: parseInteger(overrides.radarr_quality_profile_id, config.radarr.qualityProfileId),
       rootFolder: withFallback(overrides.radarr_root_folder, config.radarr.rootFolder),
+      tag: withFallback(overrides.radarr_tag, config.radarr.tag),
     },
     seerr: {
       ...config.seerr,

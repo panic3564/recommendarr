@@ -94,6 +94,28 @@ export async function lookupMovieByTerm(term: string): Promise<Record<string, un
     }
 }
 
+// Resolve a tag name to a Radarr tag ID, creating the tag if it doesn't exist.
+// Returns null when no tag is configured or resolution fails.
+async function resolveTagId(client: AxiosInstance, tagName: string): Promise<number | null> {
+    const name = tagName.trim();
+    if (!name) return null;
+
+    try {
+        const res = await client.get('/api/v3/tag');
+        const existing = (res.data || []).find(
+            (t: { id: number; label: string }) => t.label?.toLowerCase() === name.toLowerCase()
+        );
+        if (existing) return existing.id;
+
+        const created = await client.post('/api/v3/tag', { label: name });
+        addLog({ level: 'INFO', message: `Created Radarr tag "${name}"`, source: 'radarr' });
+        return created.data?.id ?? null;
+    } catch (err) {
+        addLog({ level: 'WARN', message: `Could not resolve Radarr tag "${name}": ${(err as Error).message}`, source: 'radarr' });
+        return null;
+    }
+}
+
 export async function addMovieToRadarr(
     tmdbId: number,
     qualityProfileId?: number,
@@ -116,7 +138,8 @@ export async function addMovieToRadarr(
 
         const client = getClient();
         const cfg = getConfig();
-        const payload = {
+        const tagId = await resolveTagId(client, cfg.radarr.tag);
+        const payload: Record<string, unknown> = {
             ...movieData,
             qualityProfileId: qualityProfileId || cfg.radarr.qualityProfileId,
             rootFolderPath: rootFolderPath || cfg.radarr.rootFolder,
@@ -125,6 +148,9 @@ export async function addMovieToRadarr(
                 searchForMovie: searchForContent !== undefined ? searchForContent : true,
             },
         };
+        if (tagId !== null) {
+            payload.tags = [tagId];
+        }
 
         await client.post('/api/v3/movie', payload);
         addLog({

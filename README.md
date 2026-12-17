@@ -81,7 +81,7 @@ Recommendarr supports **Plex**, **Jellyfin**, and **Emby** out of the box. Choos
 </tr>
 </table>
 
-Optionally, you can also connect **[Floppy](https://github.com/dannyvfilms/Floppy)** — a self-hosted media tracker — to merge its watch history with your media server's. This is handy if you log things watched outside Plex/Jellyfin/Emby. When the two sources disagree, you choose what takes precedence (media server, Floppy, or merge both) in the setup wizard or under **Settings → Media Server**.
+Optionally, you can also connect **[Floppy](https://github.com/dannyvfilms/Floppy)** — a self-hosted media tracker — to merge its watch history with your media server's. This is handy if you log things watched outside Plex/Jellyfin/Emby. When the two sources disagree, you choose what takes precedence (media server, Floppy, or merge both) in the setup wizard or under **Settings → Media Server**. Marking a recommendation as **Already watched** also marks that title as watched in Floppy, keeping the tracker in sync.
 
 ## 🚀 Getting Started
 

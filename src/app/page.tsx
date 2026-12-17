@@ -408,7 +408,12 @@ function HomeContent() {
                 return;
             }
 
-            toast('Feedback saved and recommendation rejected', 'info');
+            const floppyNote = data.floppy?.success
+                ? ' — also marked as watched in Floppy'
+                : data.floppy
+                    ? ' — Floppy sync failed'
+                    : '';
+            toast(`Feedback saved and recommendation rejected${floppyNote}`, 'info');
             setFeedbackRec(null);
             setFeedbackReason('not_interested');
             setFeedbackNotes('');
@@ -463,7 +468,7 @@ function HomeContent() {
                 action === 'pending'
                     ? 'Returned to queue'
                     : action === 'already_watched'
-                        ? 'Marked as already watched'
+                        ? data.message || 'Marked as already watched'
                         : 'Recommendation updated',
                 'info'
             );

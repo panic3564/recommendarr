@@ -161,6 +161,49 @@ export async function getFloppyWatchHistory(limit = 50, cfg: FloppyConfig): Prom
 }
 
 // ============================================
+// Mark a title as watched in Floppy
+// ============================================
+
+export interface FloppyMarkResult {
+    success: boolean;
+    message: string;
+}
+
+export async function markAsWatchedInFloppy(
+    item: { title: string; mediaType: 'movie' | 'series'; tmdbId?: number; tvdbId?: number; imdbId?: string },
+    cfg: FloppyConfig
+): Promise<FloppyMarkResult> {
+    if (!isFloppyConfigured(cfg)) {
+        return { success: false, message: 'Floppy is not configured' };
+    }
+
+    const source = item.tmdbId ? 'tmdb' : item.tvdbId ? 'tvdb' : item.imdbId ? 'imdb' : null;
+    const mediaId = item.tmdbId ?? item.tvdbId ?? item.imdbId;
+    if (!source || mediaId === undefined || mediaId === null) {
+        return { success: false, message: `No provider ID available for "${item.title}" — cannot mark in Floppy` };
+    }
+
+    const mediaType = item.mediaType === 'movie' ? 'movie' : 'tv';
+    const client = createClient(cfg);
+
+    try {
+        // POST /media/{media_type} appends a consumption record; status 3 = Completed
+        await client.post(`/media/${mediaType}`, {
+            source,
+            media_id: String(mediaId),
+            status: 3,
+        });
+        const message = `Marked "${item.title}" as watched in Floppy (${source}:${mediaId})`;
+        addLog({ level: 'INFO', message, source: 'floppy' });
+        return { success: true, message };
+    } catch (err) {
+        const message = `Failed to mark "${item.title}" as watched in Floppy: ${(err as Error).message}`;
+        addLog({ level: 'WARN', message, source: 'floppy' });
+        return { success: false, message };
+    }
+}
+
+// ============================================
 // Merge media-server and Floppy watch history
 // ============================================
 

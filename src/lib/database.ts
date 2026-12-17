@@ -166,6 +166,12 @@ export function getRecommendations(status?: Recommendation['status'] | Recommend
     return rows.map(rowToRecommendation);
 }
 
+export function getRecommendationById(id: string): Recommendation | undefined {
+    const db = getDatabase();
+    const row = db.prepare('SELECT * FROM recommendations WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    return row ? rowToRecommendation(row) : undefined;
+}
+
 export function updateRecommendationStatus(
     id: string,
     status: string,

@@ -1,6 +1,17 @@
-import { describe, it, expect } from 'vitest';
-import { mergeWatchHistory } from '../src/lib/floppy';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { mergeWatchHistory, markAsWatchedInFloppy } from '../src/lib/floppy';
 import type { WatchedItem } from '../src/lib/types';
+
+const postMock = vi.fn().mockResolvedValue({ data: {} });
+vi.mock('axios', () => ({
+    default: {
+        create: vi.fn(() => ({ post: postMock, get: vi.fn() })),
+    },
+}));
+
+vi.mock('../src/lib/database', () => ({
+    addLog: vi.fn(),
+}));
 
 const serverItem = (overrides: Partial<WatchedItem> = {}): WatchedItem => ({
     title: 'The Matrix',
@@ -67,5 +78,57 @@ describe('mergeWatchHistory precedence', () => {
         const merged = mergeWatchHistory([serverItem()], [floppyItem()]);
         expect(merged).toHaveLength(1);
         expect(merged[0].playCount).toBe(5);
+    });
+});
+
+describe('markAsWatchedInFloppy', () => {
+    const cfg = { enabled: true, url: 'http://floppy.local', apiKey: 'token' };
+
+    beforeEach(() => {
+        postMock.mockClear();
+    });
+
+    it('posts a completed consumption for a movie via tmdb id', async () => {
+        const result = await markAsWatchedInFloppy(
+            { title: 'The Matrix', mediaType: 'movie', tmdbId: 603 },
+            cfg
+        );
+        expect(result.success).toBe(true);
+        expect(postMock).toHaveBeenCalledWith('/media/movie', {
+            source: 'tmdb',
+            media_id: '603',
+            status: 3,
+        });
+    });
+
+    it('uses the tv media type for series and falls back to tvdb id', async () => {
+        const result = await markAsWatchedInFloppy(
+            { title: 'Breaking Bad', mediaType: 'series', tvdbId: 1396 },
+            cfg
+        );
+        expect(result.success).toBe(true);
+        expect(postMock).toHaveBeenCalledWith('/media/tv', {
+            source: 'tvdb',
+            media_id: '1396',
+            status: 3,
+        });
+    });
+
+    it('fails gracefully when Floppy is not configured', async () => {
+        const result = await markAsWatchedInFloppy(
+            { title: 'The Matrix', mediaType: 'movie', tmdbId: 603 },
+            { enabled: false, url: '', apiKey: '' }
+        );
+        expect(result.success).toBe(false);
+        expect(postMock).not.toHaveBeenCalled();
+    });
+
+    it('fails gracefully when no provider id is available', async () => {
+        const result = await markAsWatchedInFloppy(
+            { title: 'Unknown Title', mediaType: 'movie' },
+            cfg
+        );
+        expect(result.success).toBe(false);
+        expect(postMock).not.toHaveBeenCalled();
     });
 });

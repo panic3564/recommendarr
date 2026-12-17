@@ -3,6 +3,7 @@
 export const SECRET_SETTINGS_KEYS: ReadonlySet<string> = new Set([
     'media_server_api_key',
     'plex_token',
+    'floppy_api_key',
     'sonarr_api_key',
     'radarr_api_key',
     'seerr_api_key',

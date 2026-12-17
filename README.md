@@ -81,6 +81,8 @@ Recommendarr supports **Plex**, **Jellyfin**, and **Emby** out of the box. Choos
 </tr>
 </table>
 
+Optionally, you can also connect **[Floppy](https://github.com/dannyvfilms/Floppy)** — a self-hosted media tracker — to merge its watch history with your media server's. This is handy if you log things watched outside Plex/Jellyfin/Emby. When the two sources disagree, you choose what takes precedence (media server, Floppy, or merge both) in the setup wizard or under **Settings → Media Server**. Marking a recommendation as **Already watched** also marks that title as watched in Floppy, keeping the tracker in sync.
+
 ## 🚀 Getting Started
 
 Recommendarr is designed to be ridiculously easy to spin up, primarily via Docker. All configuration and API keys are handled entirely through the Web UI during the initial Setup Wizard (environment variables also work — see [Environment Variables](#-environment-variables)).
@@ -147,7 +149,7 @@ No matter which deployment method you choose, open your browser and navigate to:
 
 On your first visit, you will be greeted by the **Setup Wizard**, which will walk you through setting up your ecosystem in 6 easy steps:
 
-1. **Media Server**: Connect Plex, Jellyfin, or Emby to allow Recommendarr to read your Watch History. For Jellyfin/Emby, pick the user whose watch history should be analyzed (auto-discovered after a successful test).
+1. **Media Server**: Connect Plex, Jellyfin, or Emby to allow Recommendarr to read your Watch History. For Jellyfin/Emby, pick the user whose watch history should be analyzed (auto-discovered after a successful test). Floppy can optionally be added here to merge in extra watch history.
 2. **Sonarr**: Connect your Sonarr instance for handling TV Series. Quality profiles and root folders are auto-discovered.
 3. **Radarr**: Connect your Radarr instance for handling Movies. Quality profiles and root folders are auto-discovered.
 4. **Seerr**: Connect your Seerr (Jellyseerr/Overseerr) instance so recommendations are requested through it.
@@ -210,7 +212,7 @@ All settings live under the **Settings** tab, split into tabs. Values saved in t
 
 | Tab | What you can configure |
 |---|---|
-| **Media Server** | Server type (Plex/Jellyfin/Emby), URL, API key or Plex token, user ID (Jellyfin/Emby) with auto-discovered user list, and the **TMDb API key** |
+| **Media Server** | Server type (Plex/Jellyfin/Emby), URL, API key or Plex token, user ID (Jellyfin/Emby) with auto-discovered user list, optional **Floppy** tracker merge (URL, API token, conflict precedence), and the **TMDb API key** |
 | **Arr Apps** | Sonarr & Radarr URLs/keys, default quality profile and root folder (auto-discovered), optional **tag** applied to items added directly to Sonarr/Radarr (created automatically if missing; not applied to Seerr-routed requests), and **Seerr** URL/key for request routing |
 | **AI** | Enable/disable AI recommendations, provider URL, model, API key (may be empty for local LLMs) |
 | **Automation** | Scheduler enable + cron schedule (presets or custom, with a live next-run preview), max recommendations per run (default 20), watch history depth (default 50), and **auto-add** toggle |
@@ -238,6 +240,10 @@ Every UI setting has an env-var equivalent. Precedence: **Web UI (SQLite) → en
 | `MEDIA_SERVER_API_KEY` | — | Jellyfin/Emby API key |
 | `PLEX_TOKEN` | — | Plex token (used if set, else `MEDIA_SERVER_API_KEY`) |
 | `MEDIA_SERVER_USER_ID` | — | Jellyfin/Emby user ID to read watch history for |
+| `FLOPPY_ENABLED` | `false` | Merge watch history from a Floppy tracker (optional) |
+| `FLOPPY_URL` | — | Floppy instance URL |
+| `FLOPPY_API_KEY` | — | Floppy API token (Settings → Access & Tokens → API Token) |
+| `WATCH_HISTORY_PRECEDENCE` | `media_server` | Conflict resolution between media server and Floppy: `media_server`, `floppy`, or `merge` |
 | `TMDB_API_KEY` | — | TMDb API key (required) |
 | `WATCH_REGION` | `US` | ISO 3166-1 region used for streaming-provider availability filters |
 | `SONARR_URL` / `SONARR_API_KEY` | — | Sonarr connection |

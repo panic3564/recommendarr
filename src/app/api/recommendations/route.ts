@@ -1,7 +1,19 @@
 import { NextResponse } from 'next/server';
-import { getRecommendations, updateRecommendationStatus, getRecommendationCounts } from '@/lib/database';
+import { getRecommendations, getRecommendationById, updateRecommendationStatus, getRecommendationCounts } from '@/lib/database';
 import { approveAndAdd } from '@/lib/engine';
+import { getConfig } from '@/lib/config';
+import { isFloppyConfigured, markAsWatchedInFloppy, type FloppyMarkResult } from '@/lib/floppy';
 import type { FeedbackReason, Recommendation } from '@/lib/types';
+
+// When a recommendation is marked "already watched", also mark the title as
+// watched in Floppy (if configured) so the tracker stays in sync.
+async function markAlreadyWatchedInFloppy(id: string): Promise<FloppyMarkResult | undefined> {
+    const cfg = getConfig();
+    if (!isFloppyConfigured(cfg.floppy)) return undefined;
+    const rec = getRecommendationById(id);
+    if (!rec) return undefined;
+    return markAsWatchedInFloppy(rec, cfg.floppy);
+}
 
 function isRecommendationStatus(value: string): value is Recommendation['status'] {
     return ['pending', 'approved', 'rejected', 'added'].includes(value);
@@ -55,14 +67,23 @@ export async function PATCH(request: Request) {
             const result = await approveAndAdd(id, options);
             return NextResponse.json(result);
         } else if (action === 'reject') {
+            const reason = body.feedbackReason as FeedbackReason | undefined;
             updateRecommendationStatus(id, 'rejected', {
-                reason: body.feedbackReason as FeedbackReason | undefined,
+                reason,
                 notes: body.feedbackNotes as string | undefined,
             });
-            return NextResponse.json({ success: true, message: 'Recommendation rejected' });
+            const floppy = reason === 'already_watched' ? await markAlreadyWatchedInFloppy(id) : undefined;
+            return NextResponse.json({ success: true, message: 'Recommendation rejected', floppy });
         } else if (action === 'already_watched') {
             updateRecommendationStatus(id, 'rejected', { reason: 'already_watched' });
-            return NextResponse.json({ success: true, message: 'Marked as already watched' });
+            const floppy = await markAlreadyWatchedInFloppy(id);
+            return NextResponse.json({
+                success: true,
+                message: floppy
+                    ? (floppy.success ? 'Marked as already watched in Floppy' : `Marked as already watched (Floppy sync failed: ${floppy.message})`)
+                    : 'Marked as already watched',
+                floppy,
+            });
         } else if (action === 'pending') {
             updateRecommendationStatus(id, 'pending');
             return NextResponse.json({ success: true, message: 'Recommendation reset to pending' });

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { SetupDiscoveryStep } from './setup-discovery-step';
 import type { SettingsFormData } from './models';
-import { DEFAULT_SETTINGS_FORM } from './models';
+import { DEFAULT_SETTINGS_FORM, WATCH_HISTORY_PRECEDENCE_OPTIONS } from './models';
 
 interface SetupWizardProps {
     step: number;
@@ -247,6 +247,61 @@ export function SetupWizard({
                                 </select>
                             </label>
                         )}
+
+                        <label className="toggle-card">
+                            <div>
+                                <strong>Also connect Floppy (optional)</strong>
+                                <p>Merge watch history from your Floppy tracker — useful if you also log things watched outside this media server. You can skip this and enable it later in Settings.</p>
+                            </div>
+                            <input
+                                type="checkbox"
+                                checked={form.floppy_enabled === 'true'}
+                                onChange={(event) => update('floppy_enabled', event.target.checked ? 'true' : 'false')}
+                            />
+                        </label>
+
+                        {form.floppy_enabled === 'true' && (
+                            <>
+                                <div className="settings-grid two">
+                                    <label className="field-row">
+                                        <span>Floppy URL</span>
+                                        <input
+                                            type="text"
+                                            value={form.floppy_url}
+                                            onChange={(event) => update('floppy_url', event.target.value)}
+                                            placeholder="http://192.168.1.100:8000"
+                                        />
+                                    </label>
+                                    <label className="field-row">
+                                        <span>API token</span>
+                                        <input
+                                            type="password"
+                                            value={form.floppy_api_key}
+                                            onChange={(event) => update('floppy_api_key', event.target.value)}
+                                            placeholder="Settings → Access & Tokens → API Token"
+                                        />
+                                    </label>
+                                </div>
+                                <label className="field-row">
+                                    <span>When Floppy and the media server disagree</span>
+                                    <select
+                                        value={form.watch_history_precedence}
+                                        onChange={(event) => update('watch_history_precedence', event.target.value)}
+                                    >
+                                        {WATCH_HISTORY_PRECEDENCE_OPTIONS.map((option) => (
+                                            <option key={option.value} value={option.value}>
+                                                {option.label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </label>
+                                <div className="field-row">
+                                    <button className="btn btn-ghost" onClick={() => testConnection('floppy')} disabled={testing || !form.floppy_url || !form.floppy_api_key}>
+                                        {testing ? 'Testing...' : testResult === true ? 'Connected' : 'Test Floppy connection'}
+                                    </button>
+                                </div>
+                            </>
+                        )}
                     </SetupDiscoveryStep>
                 )}
 
@@ -481,6 +536,14 @@ export function SetupWizard({
                                 <strong>{serverLabel}</strong>
                                 <p>{form.media_server_url || 'Not set'}</p>
                                 <small>{form.media_server_user_id || 'Default / token-auth user'}</small>
+                            </div>
+                            <div className="review-card">
+                                <span>Floppy (optional)</span>
+                                <strong>{form.floppy_enabled === 'true' ? (form.floppy_url || 'Not set') : 'Not connected'}</strong>
+                                <p>{form.floppy_enabled === 'true'
+                                    ? `Precedence: ${WATCH_HISTORY_PRECEDENCE_OPTIONS.find((o) => o.value === form.watch_history_precedence)?.label || form.watch_history_precedence}`
+                                    : 'Skipped — can be enabled later in Settings'}</p>
+                                <small>Watch history merged from the Floppy tracker</small>
                             </div>
                             <div className="review-card">
                                 <span>Sonarr</span>

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createMediaServerConnector } from '@/lib/media-server';
+import { testFloppyConnection } from '@/lib/floppy';
 import { testSonarrConnection, getSonarrQualityProfiles, getSonarrRootFolders } from '@/lib/sonarr';
 import { testRadarrConnection, getRadarrQualityProfiles, getRadarrRootFolders } from '@/lib/radarr';
 import { testSeerrConnection, getSeerrVersion } from '@/lib/seerr';
@@ -22,6 +23,11 @@ export async function POST(request: Request) {
                     try { users = await connector.getUsers(); } catch { /* ignore */ }
                 }
                 return NextResponse.json({ success: connected, users, type: config.mediaServer.type });
+            }
+
+            case 'floppy': {
+                const connected = await testFloppyConnection(config.floppy);
+                return NextResponse.json({ success: connected });
             }
 
             case 'sonarr': {

@@ -4,6 +4,7 @@
 import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
+import type { WatchHistoryPrecedence } from './types';
 
 // Database path is always from env or default (since DB stores everything else)
 const DB_PATH = process.env.DATABASE_PATH || './data/recommendarr.db';
@@ -151,6 +152,14 @@ export function getConfig() {
       userId: get('media_server_user_id', 'MEDIA_SERVER_USER_ID', ''),
       plexToken: get('plex_token', 'PLEX_TOKEN', ''),
     },
+    floppy: {
+      enabled: get('floppy_enabled', 'FLOPPY_ENABLED', 'false') === 'true',
+      url: get('floppy_url', 'FLOPPY_URL', ''),
+      apiKey: get('floppy_api_key', 'FLOPPY_API_KEY', ''),
+    },
+    watchHistory: {
+      precedence: get('watch_history_precedence', 'WATCH_HISTORY_PRECEDENCE', 'media_server') as WatchHistoryPrecedence,
+    },
     sonarr: {
       url: get('sonarr_url', 'SONARR_URL', ''),
       apiKey: get('sonarr_api_key', 'SONARR_API_KEY', ''),
@@ -219,6 +228,16 @@ export function getConfigWithOverrides(overrides: Record<string, string> = {}): 
       apiKey: withFallback(overrides.media_server_api_key, config.mediaServer.apiKey),
       userId: withFallback(overrides.media_server_user_id, config.mediaServer.userId),
       plexToken: withFallback(overrides.plex_token, config.mediaServer.plexToken || config.mediaServer.apiKey),
+    },
+    floppy: {
+      ...config.floppy,
+      enabled: parseBoolean(overrides.floppy_enabled, config.floppy.enabled),
+      url: withFallback(overrides.floppy_url, config.floppy.url),
+      apiKey: withFallback(overrides.floppy_api_key, config.floppy.apiKey),
+    },
+    watchHistory: {
+      ...config.watchHistory,
+      precedence: withFallback(overrides.watch_history_precedence, config.watchHistory.precedence) as WatchHistoryPrecedence,
     },
     sonarr: {
       ...config.sonarr,

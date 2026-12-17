@@ -1,5 +1,5 @@
 import { createMediaServerConnector } from './media-server';
-import { getRecommendationsForItem, getTmdbExternalIds, searchTmdb, discoverByFilters, getTmdbCredits, searchTmdbKeyword, discoverByKeywords, discoverByCrew } from './tmdb';
+import { getRecommendationsForItem, getTmdbExternalIds, searchTmdb, discoverByFilters, getTmdbCredits, searchTmdbKeyword, discoverByKeywords, discoverByCrew, GENRE_MAP } from './tmdb';
 import { getAiRecommendations, generateTasteProfile, TasteProfile } from './ai-recommender';
 import { addMovieToRadarr, getAllRadarrMovies } from './radarr';
 import { addSeriesToSonarr, getAllSonarrSeries } from './sonarr';
@@ -402,17 +402,7 @@ export async function runRecommendationEngine(
                         : undefined);
                     rec.voteAverage = rec.voteAverage || tmdbResult.vote_average;
                     rec.genres = rec.genres?.length ? rec.genres : (
-                        tmdbResult.genre_ids?.map((id: number) => {
-                            const GENRE_MAP: Record<number, string> = {
-                                28: 'Action', 12: 'Adventure', 16: 'Animation', 35: 'Comedy',
-                                80: 'Crime', 99: 'Documentary', 18: 'Drama', 10751: 'Family',
-                                14: 'Fantasy', 36: 'History', 27: 'Horror', 10402: 'Music',
-                                9648: 'Mystery', 10749: 'Romance', 878: 'Sci-Fi', 53: 'Thriller',
-                                10752: 'War', 37: 'Western', 10759: 'Action & Adventure',
-                                10765: 'Sci-Fi & Fantasy',
-                            };
-                            return GENRE_MAP[id] || '';
-                        }).filter(Boolean)
+                        tmdbResult.genre_ids?.map((id: number) => GENRE_MAP[id] || '').filter(Boolean)
                     );
                     rec.year = rec.year || (tmdbResult.release_date
                         ? parseInt(tmdbResult.release_date.substring(0, 4))

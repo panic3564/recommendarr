@@ -186,6 +186,9 @@ export function RecommendationDetail({
                             <button className="btn btn-danger" onClick={() => onAction(recommendation.id!, 'reject')} disabled={loading}>
                                 Reject with feedback
                             </button>
+                            <button className="btn btn-ghost" onClick={() => onAction(recommendation.id!, 'already_watched')} disabled={loading}>
+                                Already watched
+                            </button>
                         </>
                     )}
                     {recommendation.status === 'rejected' && (

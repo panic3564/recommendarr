@@ -459,7 +459,14 @@ function HomeContent() {
                 return;
             }
 
-            toast(action === 'pending' ? 'Returned to queue' : 'Recommendation updated', 'info');
+            toast(
+                action === 'pending'
+                    ? 'Returned to queue'
+                    : action === 'already_watched'
+                        ? 'Marked as already watched'
+                        : 'Recommendation updated',
+                'info'
+            );
             await Promise.all([
                 fetchPendingPreview(),
                 fetchDashboardSummary(),

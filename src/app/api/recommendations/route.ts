@@ -11,8 +11,11 @@ export async function GET(request: Request) {
     try {
         const { searchParams } = new URL(request.url);
         const statusParam = searchParams.get('status');
-        const limit = parseInt(searchParams.get('limit') || '50', 10);
-        const offset = parseInt(searchParams.get('offset') || '0', 10);
+        const limitParam = parseInt(searchParams.get('limit') || '50', 10);
+        const offsetParam = parseInt(searchParams.get('offset') || '0', 10);
+        // Guard against NaN/negative values — better-sqlite3 rejects NaN bindings with a 500
+        const limit = Number.isNaN(limitParam) ? 50 : Math.max(1, limitParam);
+        const offset = Number.isNaN(offsetParam) ? 0 : Math.max(0, offsetParam);
         const countsOnly = searchParams.get('counts') === 'true';
         const statuses: Recommendation['status'][] | undefined = statusParam
             ? statusParam

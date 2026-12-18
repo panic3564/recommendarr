@@ -58,6 +58,7 @@ export interface FeedbackProfile {
     preferredMediaTypes: MediaType[];
     avoidedMediaTypes: MediaType[];
     feedbackReasons: Partial<Record<FeedbackReason, number>>;
+    tooOldCutoff?: number;
     summary: string;
 }
 

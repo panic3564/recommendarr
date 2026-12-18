@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
-import { config } from './config';
+import { getDatabasePath } from './config';
 import type { FeedbackProfile, FeedbackReason, Recommendation, LogEntry, MediaType } from './types';
 
 let db: Database.Database | null = null;
@@ -9,7 +9,7 @@ let db: Database.Database | null = null;
 export function getDatabase(): Database.Database {
     if (db) {
         // If the DB file was externally deleted, reset the connection
-        const dbPath = path.resolve(config.database.path);
+        const dbPath = path.resolve(getDatabasePath());
         if (!fs.existsSync(dbPath)) {
             try { db.close(); } catch { /* ignore */ }
             db = null;
@@ -18,7 +18,7 @@ export function getDatabase(): Database.Database {
         }
     }
 
-    const dbPath = path.resolve(config.database.path);
+    const dbPath = path.resolve(getDatabasePath());
     const dir = path.dirname(dbPath);
     if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
@@ -69,17 +69,6 @@ function initializeDatabase(db: Database.Database) {
     CREATE TABLE IF NOT EXISTS settings (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS watch_history_cache (
-      id TEXT PRIMARY KEY,
-      title TEXT NOT NULL,
-      media_type TEXT NOT NULL,
-      tmdb_id INTEGER,
-      tvdb_id INTEGER,
-      imdb_id TEXT,
-      last_played TEXT,
-      cached_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
     CREATE INDEX IF NOT EXISTS idx_recommendations_status ON recommendations(status);
@@ -251,13 +240,14 @@ function pushMediaType(counts: Map<MediaType, number>, mediaType: MediaType) {
 export function getFeedbackProfile(limit = 200): FeedbackProfile {
     const db = getDatabase();
     const rows = db.prepare(`
-        SELECT title, media_type, genres, status, feedback_reason
+        SELECT title, year, media_type, genres, status, feedback_reason
         FROM recommendations
         WHERE status IN ('rejected', 'added')
         ORDER BY updated_at DESC
         LIMIT ?
     `).all(limit) as Array<{
         title: string;
+        year: number | null;
         media_type: MediaType;
         genres: string | null;
         status: 'rejected' | 'added';
@@ -270,6 +260,7 @@ export function getFeedbackProfile(limit = 200): FeedbackProfile {
     const avoidedMediaTypes = new Map<MediaType, number>();
     const feedbackReasons = new Map<FeedbackReason, number>();
     const rejectedTitles = new Set<string>();
+    const tooOldYears: number[] = [];
 
     for (const row of rows) {
         const genres = row.genres ? (JSON.parse(row.genres) as string[]) : [];
@@ -288,6 +279,9 @@ export function getFeedbackProfile(limit = 200): FeedbackProfile {
         }
         if (row.feedback_reason) {
             feedbackReasons.set(row.feedback_reason, (feedbackReasons.get(row.feedback_reason) || 0) + 1);
+            if (row.feedback_reason === 'too_old' && row.year) {
+                tooOldYears.push(row.year);
+            }
         }
     }
 
@@ -320,6 +314,7 @@ export function getFeedbackProfile(limit = 200): FeedbackProfile {
         preferredMediaTypes: preferredMediaTypeList,
         avoidedMediaTypes: avoidedMediaTypeList,
         feedbackReasons: feedbackReasonRecord,
+        tooOldCutoff: tooOldYears.length > 0 ? Math.max(...tooOldYears) : undefined,
         summary: summaryParts.join(' '),
     };
 }
@@ -348,32 +343,30 @@ export function getLogs(level?: string, limit = 100, offset = 0): LogEntry[] {
     return db.prepare(query).all(...params) as LogEntry[];
 }
 
+export function getLatestRunLogs(): LogEntry[] {
+    const db = getDatabase();
+    const latestRunStart = db.prepare(`
+        SELECT id FROM logs
+        WHERE source = 'engine'
+          AND (details LIKE '%"event":"run_start"%' OR message LIKE 'Starting recommendation engine run%')
+        ORDER BY id DESC
+        LIMIT 1
+    `).get() as { id: number } | undefined;
+
+    if (!latestRunStart) {
+        return db.prepare(`
+            SELECT * FROM (
+                SELECT * FROM logs WHERE source = 'engine' ORDER BY id DESC LIMIT 250
+            ) ORDER BY id ASC
+        `).all() as LogEntry[];
+    }
+
+    return db.prepare(
+        "SELECT * FROM logs WHERE source = 'engine' AND id >= ? ORDER BY id ASC"
+    ).all(latestRunStart.id) as LogEntry[];
+}
+
 export function clearLogs(): void {
     const db = getDatabase();
     db.prepare('DELETE FROM logs').run();
-}
-
-// ---- Settings ----
-
-export function getSetting(key: string): string | null {
-    const db = getDatabase();
-    const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined;
-    return row?.value ?? null;
-}
-
-export function setSetting(key: string, value: string): void {
-    const db = getDatabase();
-    db.prepare(
-        'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = ?'
-    ).run(key, value, value);
-}
-
-export function getAllSettings(): Record<string, string> {
-    const db = getDatabase();
-    const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
-    const settings: Record<string, string> = {};
-    for (const row of rows) {
-        settings[row.key] = row.value;
-    }
-    return settings;
 }

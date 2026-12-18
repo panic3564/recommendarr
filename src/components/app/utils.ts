@@ -1,5 +1,11 @@
 import type { FeedbackProfile, FeedbackReason, Recommendation } from '@/lib/types';
+import { genreMatches } from '@/lib/genres';
 import { FEEDBACK_OPTIONS, SCHEDULE_PRESETS } from './models';
+
+export function parseAppDate(value: string): Date {
+    const isSqliteUtc = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value);
+    return new Date(isSqliteUtc ? `${value.replace(' ', 'T')}Z` : value);
+}
 
 export interface RecommendationSignal {
     label: string;
@@ -25,7 +31,7 @@ export function formatFeedbackReason(reason?: FeedbackReason) {
 
 export function formatRelativeDate(value?: string | null) {
     if (!value) return 'Not scheduled';
-    const timestamp = new Date(value).getTime();
+    const timestamp = parseAppDate(value).getTime();
     if (Number.isNaN(timestamp)) return 'Unknown';
 
     const deltaMs = timestamp - Date.now();
@@ -47,7 +53,7 @@ export function formatRelativeDate(value?: string | null) {
 
 export function formatDateTime(value?: string | null) {
     if (!value) return 'Unavailable';
-    const date = new Date(value);
+    const date = parseAppDate(value);
     if (Number.isNaN(date.getTime())) return 'Unavailable';
     return date.toLocaleString([], {
         month: 'short',
@@ -83,18 +89,23 @@ export function getFeedbackReasonBreakdown(feedbackProfile: FeedbackProfile) {
 
 export function getRecommendationSignals(rec: Recommendation, feedbackProfile: FeedbackProfile): RecommendationSignal[] {
     const signals: RecommendationSignal[] = [];
-    const genres = (rec.genres || []).map((genre) => genre.toLowerCase());
+    const genres = rec.genres || [];
 
     if (rec.basedOn) {
         signals.push({ label: 'Based on', value: rec.basedOn, tone: 'primary' });
     }
 
-    const preferredGenre = feedbackProfile.preferredGenres.find((genre) => genres.includes(genre));
+    const preferredGenre = feedbackProfile.preferredGenres.find((genre) =>
+        genres.some((recGenre) => genreMatches(recGenre, genre))
+    );
     if (preferredGenre) {
         signals.push({ label: 'Matched preferred genre', value: prettifyToken(preferredGenre), tone: 'positive' });
     }
 
-    if (feedbackProfile.avoidedGenres.length > 0 && !genres.some((genre) => feedbackProfile.avoidedGenres.includes(genre))) {
+    if (
+        feedbackProfile.avoidedGenres.length > 0 &&
+        !genres.some((recGenre) => feedbackProfile.avoidedGenres.some((genre) => genreMatches(recGenre, genre)))
+    ) {
         signals.push({ label: 'Avoided rejected patterns', tone: 'neutral' });
     }
 
@@ -117,14 +128,18 @@ export function getRecommendationSignals(rec: Recommendation, feedbackProfile: F
 
 export function getLearningHighlights(rec: Recommendation, feedbackProfile: FeedbackProfile) {
     const highlights: string[] = [];
-    const genres = (rec.genres || []).map((genre) => genre.toLowerCase());
+    const genres = rec.genres || [];
 
-    const preferred = feedbackProfile.preferredGenres.filter((genre) => genres.includes(genre));
+    const preferred = feedbackProfile.preferredGenres.filter((genre) =>
+        genres.some((recGenre) => genreMatches(recGenre, genre))
+    );
     if (preferred.length > 0) {
         highlights.push(`Boosted by ${preferred.slice(0, 2).map(prettifyToken).join(', ')}`);
     }
 
-    const avoided = feedbackProfile.avoidedGenres.filter((genre) => genres.includes(genre));
+    const avoided = feedbackProfile.avoidedGenres.filter((genre) =>
+        genres.some((recGenre) => genreMatches(recGenre, genre))
+    );
     if (avoided.length > 0) {
         highlights.push(`Watchlist conflict with ${avoided.slice(0, 2).map(prettifyToken).join(', ')}`);
     } else if (feedbackProfile.avoidedGenres.length > 0) {

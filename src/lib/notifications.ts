@@ -14,13 +14,13 @@ interface RunSummary {
 type NotificationChannel = 'discord' | 'telegram';
 
 async function sendDiscord(webhookUrl: string, message: string): Promise<void> {
-    await axios.post(webhookUrl, { content: message });
+    await axios.post(webhookUrl, { content: message.slice(0, 2000) });
 }
 
 async function sendTelegram(botToken: string, chatId: string, message: string): Promise<void> {
     await axios.post(`https://api.telegram.org/bot${botToken}/sendMessage`, {
         chat_id: chatId,
-        text: message,
+        text: message.slice(0, 4096),
         disable_web_page_preview: true,
     });
 }
@@ -65,7 +65,7 @@ function buildRunMessage(result: RunSummary, source: 'manual' | 'scheduled'): st
 
     if (result.errors.length > 0) {
         lines.push(`Errors: ${result.errors.length}`);
-        lines.push(`Latest error: ${result.errors[0]}`);
+        lines.push(`Latest error: ${result.errors[result.errors.length - 1]}`);
     }
 
     return lines.join('\n');

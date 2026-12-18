@@ -239,3 +239,32 @@ export const DEFAULT_SETTINGS_FORM: SettingsFormData = {
     notify_on_new_recommendations: 'true',
     notify_on_errors: 'true',
 };
+
+export interface SettingsResponseLike {
+    form?: Partial<SettingsFormData>;
+    raw?: Record<string, string>;
+}
+
+export function settingsFormFromResponse(data: SettingsResponseLike): SettingsFormData {
+    const rawForm = Object.fromEntries(
+        Object.entries(data.raw || {}).filter(([key]) => key in DEFAULT_SETTINGS_FORM)
+    );
+    return {
+        ...DEFAULT_SETTINGS_FORM,
+        ...rawForm,
+        ...data.form,
+    } as SettingsFormData;
+}
+
+export function getChangedSettings(
+    form: SettingsFormData,
+    initialForm: SettingsFormData
+): Record<string, string> {
+    const changed: Record<string, string> = {};
+    for (const key of Object.keys(form) as Array<keyof SettingsFormData>) {
+        if (form[key] !== initialForm[key]) {
+            changed[key] = form[key];
+        }
+    }
+    return changed;
+}

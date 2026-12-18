@@ -5,8 +5,7 @@ import { AutomationPanel } from './automation-panel';
 import { HealthBadge } from './health-badge';
 import { NotificationPanel } from './notification-panel';
 import type { ConnectionResult, DashboardSummary, SettingsFormData, SettingsTabId } from './models';
-import { DEFAULT_SETTINGS_FORM, SETTINGS_TABS, WATCH_HISTORY_PRECEDENCE_OPTIONS } from './models';
-import { SECRET_SETTINGS_KEYS } from '@/lib/settings-keys';
+import { DEFAULT_SETTINGS_FORM, SETTINGS_TABS, WATCH_HISTORY_PRECEDENCE_OPTIONS, getChangedSettings, settingsFormFromResponse } from './models';
 import { buildFeedbackImpactSummary, getFeedbackReasonBreakdown, getSchedulePreset } from './utils';
 
 interface SettingsPageProps {
@@ -50,17 +49,12 @@ export function SettingsPage({
         fetch('/api/settings')
             .then((response) => response.json())
             .then((data) => {
-                if (!data.raw) {
+                if (!data.raw && !data.form) {
                     setLoaded(true);
                     return;
                 }
 
-                const merged = {
-                    ...DEFAULT_SETTINGS_FORM,
-                    ...Object.fromEntries(
-                        Object.entries(data.raw).filter(([key]) => key in DEFAULT_SETTINGS_FORM)
-                    ),
-                } as SettingsFormData;
+                const merged = settingsFormFromResponse(data);
 
                 setFormData(merged);
                 setSavedSnapshot(JSON.stringify(merged));
@@ -154,13 +148,15 @@ export function SettingsPage({
         }
     };
 
+    const getDirtyPayload = () => {
+        const initialForm = savedSnapshot
+            ? JSON.parse(savedSnapshot) as SettingsFormData
+            : DEFAULT_SETTINGS_FORM;
+        return getChangedSettings(formData, initialForm);
+    };
+
     const handleTest = async (service: string) => {
-        // Secret fields are blank when unchanged — omit them so the server
-        // falls back to the stored values
-        const payload = Object.fromEntries(
-            Object.entries(formData).filter(([key, value]) => !(SECRET_SETTINGS_KEYS.has(key) && value === ''))
-        ) as Record<string, string>;
-        const data = await onTest(service, payload);
+        const data = await onTest(service, getDirtyPayload());
         if (data?.success) {
             toast('Connection successful', 'success');
             handleDiscovery(service, data);
@@ -178,7 +174,7 @@ export function SettingsPage({
             const response = await fetch('/api/settings', {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ settings: formData }),
+                body: JSON.stringify({ settings: getDirtyPayload() }),
             });
             const data = await response.json();
             if (!data.success) {
@@ -699,6 +695,7 @@ export function SettingsPage({
                     formData={formData}
                     updateField={updateField}
                     connResults={connResults}
+                    secretFlags={secretFlags}
                     onTestChannel={(channel) => handleTest(channel)}
                 />
             )}

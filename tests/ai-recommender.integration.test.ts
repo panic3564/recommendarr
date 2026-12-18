@@ -4,6 +4,8 @@ import * as config from '../src/lib/config';
 import type { AppConfig } from '../src/lib/config';
 import type { WatchedItem } from '../src/lib/types';
 
+const describeLiveAi = process.env.RUN_LIVE_TESTS === 'true' ? describe : describe.skip;
+
 describe('AI Recommender Live Integration Tests', () => {
 
     afterEach(() => {
@@ -15,7 +17,7 @@ describe('AI Recommender Live Integration Tests', () => {
         { title: 'Blade Runner 2049', year: 2017, mediaType: 'movie', genres: ['Sci-Fi', 'Thriller'], playCount: 2, rating: 9 }
     ];
 
-    describe('Live Happy Paths', () => {
+    describeLiveAi('Live Happy Paths', () => {
         it('should successfully test the connection if AI is enabled', async () => {
             const cfg = config.getConfig();
             if (cfg.ai.enabled && cfg.ai.apiKey) {

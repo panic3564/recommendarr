@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getConfig } from '@/lib/config';
-import { getDatabase, getFeedbackProfile, getLogs, getRecommendationCounts } from '@/lib/database';
+import { getDatabase, getFeedbackProfile, getLatestRunLogs, getRecommendationCounts } from '@/lib/database';
 import { getSchedulerSnapshot } from '@/lib/scheduler';
 import type { LogEntry } from '@/lib/types';
 
@@ -20,23 +20,7 @@ function extractNumber(message: string, pattern: RegExp): number {
     return match ? Number(match[1]) : 0;
 }
 
-function getLatestRunWindow(logs: LogEntry[]) {
-    const engineLogs = logs.filter((log) => log.source === 'engine');
-    const runWindow: LogEntry[] = [];
-
-    for (const log of engineLogs) {
-        runWindow.push(log);
-        const details = parseDetails(log.details);
-        if (details?.event === 'run_start' || log.message.includes('Starting recommendation engine run')) {
-            break;
-        }
-    }
-
-    return runWindow.reverse();
-}
-
-function getLastRunSummary(logs: LogEntry[]) {
-    const runWindow = getLatestRunWindow(logs);
+function getLastRunSummary(runWindow: LogEntry[]) {
     if (runWindow.length === 0) {
         return null;
     }
@@ -106,8 +90,7 @@ export async function GET() {
         const config = getConfig();
         const counts = getRecommendationCounts();
         const feedbackProfile = getFeedbackProfile();
-        const logs = getLogs(undefined, 250, 0);
-        const lastRun = getLastRunSummary(logs);
+        const lastRun = getLastRunSummary(getLatestRunLogs());
         const scheduler = getSchedulerSnapshot();
 
         const newRecommendationsThisWeek = (
@@ -127,7 +110,11 @@ export async function GET() {
 
         const approvalBase = counts.added + counts.rejected;
         const approvalRate = approvalBase > 0 ? Math.round((counts.added / approvalBase) * 100) : 0;
-        const activeChannels = Number(config.notifications.discordEnabled) + Number(config.notifications.telegramEnabled);
+        const discordHealthy = config.notifications.discordEnabled && Boolean(config.notifications.discordWebhookUrl);
+        const telegramHealthy = config.notifications.telegramEnabled && Boolean(
+            config.notifications.telegramBotToken && config.notifications.telegramChatId
+        );
+        const activeChannels = Number(discordHealthy) + Number(telegramHealthy);
 
         return NextResponse.json({
             approvalRate,
@@ -147,8 +134,8 @@ export async function GET() {
                 nextRun: scheduler.nextRun,
                 autoAdd: scheduler.autoAdd,
                 activeChannels,
-                discordHealthy: config.notifications.discordEnabled && Boolean(config.notifications.discordWebhookUrl),
-                telegramHealthy: config.notifications.telegramEnabled && Boolean(config.notifications.telegramBotToken && config.notifications.telegramChatId),
+                discordHealthy,
+                telegramHealthy,
             },
             feedbackProfile,
         });

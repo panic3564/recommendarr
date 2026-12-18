@@ -51,35 +51,33 @@ interface SeerrRequestMedia {
     tmdbId?: number;
 }
 
-// Fetch existing Seerr requests (paged) so the engine can skip titles that
-// were already requested through Seerr.
-export async function getAllSeerrRequestedTmdbIds(override?: AppConfig['seerr']): Promise<Set<number>> {
-    const ids = new Set<number>();
+export type SeerrMediaType = 'movie' | 'tv';
+
+export function getSeerrRequestKey(mediaType: SeerrMediaType, tmdbId: number): string {
+    return `${mediaType}:${tmdbId}`;
+}
+
+export async function getAllSeerrRequestedKeys(override?: AppConfig['seerr']): Promise<Set<string>> {
+    const keys = new Set<string>();
     const client = getClient(override);
     const take = 100;
     let skip = 0;
-    const maxPages = 50; // safety cap at 5000 requests
+    const maxPages = 50;
 
     for (let page = 0; page < maxPages; page++) {
         const res = await client.get('/api/v1/request', { params: { take, skip } });
         const results = (res.data?.results || []) as Array<{ media?: SeerrRequestMedia }>;
         for (const request of results) {
-            if (request.media?.tmdbId) ids.add(request.media.tmdbId);
+            const media = request.media;
+            if (media?.tmdbId && (media.mediaType === 'movie' || media.mediaType === 'tv')) {
+                keys.add(getSeerrRequestKey(media.mediaType, media.tmdbId));
+            }
         }
         if (results.length < take) break;
         skip += take;
     }
 
-    return ids;
-}
-
-export async function checkSeerrRequestExists(tmdbId: number): Promise<boolean> {
-    try {
-        const ids = await getAllSeerrRequestedTmdbIds();
-        return ids.has(tmdbId);
-    } catch {
-        return false;
-    }
+    return keys;
 }
 
 async function postRequest(payload: Record<string, unknown>): Promise<{ success: boolean; message: string }> {
@@ -98,7 +96,7 @@ async function postRequest(payload: Record<string, unknown>): Promise<{ success:
         const apiMessage = axiosErr.response?.data?.message || axiosErr.message || 'Unknown error';
         if (axiosErr.response?.status === 409 || /already/i.test(apiMessage)) {
             addLog({ level: 'INFO', message: `tmdb:${payload.mediaId} already requested in Seerr`, source: 'seerr' });
-            return { success: false, message: 'Already requested in Seerr' };
+            return { success: true, message: 'Already requested in Seerr' };
         }
         const msg = `Failed to request tmdb:${payload.mediaId} via Seerr: ${apiMessage}`;
         addLog({ level: 'ERROR', message: msg, source: 'seerr' });
@@ -107,19 +105,9 @@ async function postRequest(payload: Record<string, unknown>): Promise<{ success:
 }
 
 export async function requestMovieOnSeerr(tmdbId: number, title?: string): Promise<{ success: boolean; message: string }> {
-    if (await checkSeerrRequestExists(tmdbId)) {
-        addLog({ level: 'INFO', message: `Movie tmdb:${tmdbId} already requested in Seerr`, source: 'seerr' });
-        return { success: false, message: 'Movie already requested in Seerr' };
-    }
     return postRequest({ mediaType: 'movie', mediaId: tmdbId, title });
 }
 
 export async function requestSeriesOnSeerr(tmdbId: number, title?: string): Promise<{ success: boolean; message: string }> {
-    if (await checkSeerrRequestExists(tmdbId)) {
-        addLog({ level: 'INFO', message: `Series tmdb:${tmdbId} already requested in Seerr`, source: 'seerr' });
-        return { success: false, message: 'Series already requested in Seerr' };
-    }
-    // Seerr keys TV requests by TMDb ID and resolves the TVDb ID itself,
-    // forwarding to the configured Sonarr instance.
     return postRequest({ mediaType: 'tv', mediaId: tmdbId, seasons: 'all', title });
 }

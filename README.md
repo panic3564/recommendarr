@@ -14,11 +14,11 @@
 
 - **Automated Discovery**: Analyzes your watch history from **Plex**, **Jellyfin** (v10.9+ / v12+), or **Emby**.
 - **Dual Recommendation Engines**: Uses **TMDb** for related/similar content, filter-driven `/discover` search, dynamic keyword discovery, and creator (director) following — blended with **OpenAI**, **Ollama**, or any OpenAI-compatible LLM for deep, personalized AI recommendations grounded in a generated **Taste Profile**.
-- **Learning Feedback Loop**: Every rejection (with a structured reason) and every add feeds a feedback profile that boosts/penalizes genres, media types, languages, and previously rejected titles in future runs.
+- **Learning Feedback Loop**: Every rejection (with a structured reason) and every add feeds a feedback profile that boosts/penalizes genres and media types, suppresses previously rejected titles, and learns a cutoff from `too_old` feedback.
 - **Seerr Integration**: Approved recommendations are requested through Seerr (Jellyseerr/Overseerr), which routes them into Radarr and Sonarr using its own profiles and folders. Falls back to direct Sonarr/Radarr adds (with quality profile, root folder, search toggle, and an optional tag) when Seerr isn't configured.
-- **Run Studio Filters**: Shape each manual run with genre, year range, language, media type, minimum rating, streaming-provider, and free-text "vibe" filters. Genre/year/language/media-type filters are enforced on all candidates; minimum-rating shapes TMDb `/discover` results and the AI prompt, while provider filters shape `/discover` only (see [Known Limitations](#-known-limitations--quirks) for the exact scope).
-- **Automation**: Built-in cron scheduler with schedule presets and a next-run preview (enabled by default, three times daily), plus optional **auto-add** that sends surfaced recommendations straight to Seerr/Sonarr/Radarr without manual triage.
-- **Notifications**: Run summaries and error alerts via **Discord** webhooks and/or **Telegram** bots, with per-event toggles.
+- **Run Studio Filters**: Shape each manual run with genre, year range, language, media type, minimum rating, streaming-provider, and free-text "vibe" filters. Structured filters constrain TMDb discovery and the AI prompt, then are enforced again on every final candidate.
+- **Automation**: Built-in cron scheduler with schedule presets and a next-run preview (enabled by default, three times daily, and gated on completed setup), plus optional **auto-add** that sends newly created recommendations straight to Seerr/Sonarr/Radarr without manual triage.
+- **Notifications**: Run summaries and error alerts via **Discord** webhooks and/or **Telegram** bots, with per-event toggles. Early failures also reach the final notification step.
 - **Guided Setup Wizard**: A discovery-first, 6-step onboarding UI that tests each connection and auto-fills users, quality profiles, and root folders, with a final review screen.
 - **UI-Driven Configuration**: Settings are editable from the web UI and persisted in a lightweight SQLite database. Secrets are never sent to the browser — leave a secret field blank to keep the stored value.
 - **Observability**: Dashboard with pipeline stats, last-run summary, approval rate and feedback signals; a full Logs page with level filtering and clearing.
@@ -28,13 +28,13 @@
 Every run (manual from the Dashboard, or scheduled) follows the same pipeline:
 
 1. **Library snapshot** — Fetches the full Radarr movie list, Sonarr series list, and existing Seerr requests so duplicates can be skipped cheaply.
-2. **Watch history** — Pulls your most recently played items (configurable depth, default 50) from the configured media server, optionally merged with a **Floppy** tracker (precedence: media server wins, Floppy wins, or merge both).
+2. **Watch history** — Pulls your most recently played items (configurable depth, default 50) from the configured media server, optionally merged with a **Floppy** tracker (precedence: media server wins, Floppy wins, or merge both). Plex results are sorted globally by recency before the limit is applied.
 3. **Smart sampling** — Scores watched items by rating, play count, and recency (plus a small random jitter for variety), then picks the top 10 as seeds.
-4. **TMDb baseline** — For each seed, fetches TMDb recommendations + similar titles. If TMDb cannot match *any* seed title, the whole run fails loudly (check your TMDb API key and library metadata) instead of silently producing nothing.
-5. **Filter-driven discovery** — Runs when filters are set *or* when a language preference is inferred from your watch history (which happens on most runs). TMDb `/discover` adds genre/year/language/rating/provider-filtered titles from a random page (1–3) for variety. Unless you set a minimum rating, discover applies a built-in floor of TMDb rating ≥ 7.0 with ≥ 300 votes. Director "creator following" adds works by the directors of your top 2 watched movies (that have a known TMDb ID), and AI taste-profile keywords feed dynamic keyword discovery.
-6. **AI blend (optional)** — Generates a psychological Taste Profile from your history and asks the LLM for new titles, with all active filters injected as hard constraints (including a strict "do not recommend rejected titles" list). AI titles are re-resolved against TMDb by title to fill in posters, genres, and ratings.
-7. **Scoring & dedup** — All candidates are scored (TMDb rating, AI bonus, feedback-profile genre/type boosts and penalties, language preference, rejected-title suppression), deduplicated by TMDb ID/title, and skipped if already in Radarr/Sonarr, already requested in Seerr, already watched, or previously rejected.
-8. **Save & optional auto-add** — Survivors are saved as `pending` recommendations. If auto-add is enabled, each surfaced candidate is requested via Seerr or added directly to Sonarr/Radarr and marked `added`. Note that auto-add processes *every* surfaced candidate that isn't already in your library — including titles still pending from earlier runs — not only brand-new ones.
+4. **TMDb baseline** — For each seed, fetches TMDb recommendations + similar titles. Searches use the watched title's release year when available, and duplicate results do not truncate the per-seed limit. If TMDb cannot match *any* seed title, the whole run fails loudly (check your TMDb API key and library metadata) instead of silently producing nothing.
+5. **Filter-driven discovery** — Runs when explicit filters are set. TMDb `/discover` adds genre/year/language/rating/provider-filtered titles from a random page (1–3) for variety. Selected genres use OR logic, provider filters use flatrate availability in `WATCH_REGION`, and no hidden rating or vote-count floor is applied. Director "creator following" adds works by the directors of your top 2 watched movies (that have a known TMDb ID), and AI taste-profile keywords feed dynamic keyword discovery.
+6. **AI blend (optional)** — Generates a Taste Profile from your history and asks the LLM for new titles, with active filters and a strict "do not recommend rejected titles" list included in the prompt. AI titles are re-resolved against TMDb by title and year when possible to fill in posters, genres, and ratings.
+7. **Scoring, dedup & final filters** — All candidates are scored (TMDb rating, AI bonus, feedback-profile genre/type boosts and penalties, language preference, rejected-title suppression). IDs and watch-history keys are namespaced by media type. Candidates are skipped if already in Radarr/Sonarr, already requested in Seerr, already watched, or previously rejected. Genre, year, language, media type, minimum rating, and provider filters are then enforced on the final metadata; unknown required values and failed provider lookups do not pass those filters.
+8. **Save & optional auto-add** — Eligible candidates are processed up to `MAX_RECOMMENDATIONS_PER_RUN` and new survivors are saved as `pending`. If auto-add is enabled, only newly created recommendations are requested via Seerr or added directly to Sonarr/Radarr and marked `added`; existing queue rows are not repeatedly added.
 
 ## 🖼 App Preview
 
@@ -156,21 +156,16 @@ No matter which deployment method you choose, open your browser and navigate to:
 
 On your first visit, you will be greeted by the **Setup Wizard**, which will walk you through setting up your ecosystem in 6 easy steps:
 
-1. **Media Server**: Connect Plex, Jellyfin, or Emby to allow Recommendarr to read your Watch History. For Jellyfin/Emby, pick the user whose watch history should be analyzed (auto-discovered after a successful test). Floppy can optionally be added here to merge in extra watch history.
-2. **Sonarr**: Connect your Sonarr instance for handling TV Series. Quality profiles and root folders are auto-discovered.
-3. **Radarr**: Connect your Radarr instance for handling Movies. Quality profiles and root folders are auto-discovered.
-4. **Seerr**: Connect your Seerr (Jellyseerr/Overseerr) instance so recommendations are requested through it.
-5. **AI Recommender (Optional)**: Provide an OpenAI API key, or point to a local LLM such as Ollama (e.g. model `qwen2.5:7b` at `http://localhost:11434/v1`, no API key needed — see [AI Providers](#-ai-providers-openai-ollama-and-other-local-llms)) for context-aware, hyper-personalized recommendations.
-6. **Review**: Confirm the discovered defaults and save the full stack before the first run.
+1. **Media Server**: Connect Plex, Jellyfin, or Emby to allow Recommendarr to read your Watch History. For Jellyfin/Emby, pick the user whose watch history should be analyzed (auto-discovered after a successful test). Add the required TMDb key and, optionally, Floppy here.
+2. **Sonarr (optional)**: Connect Sonarr for direct TV adds, or skip it. Quality profiles and root folders can be auto-discovered.
+3. **Radarr (optional)**: Connect Radarr for direct movie adds, or skip it. Quality profiles and root folders can be auto-discovered.
+4. **Seerr (optional)**: Connect Seerr (Jellyseerr/Overseerr) to route requests through it, or skip it to use direct Sonarr/Radarr adds.
+5. **AI Recommender (Optional)**: Provide an OpenAI API key, or point to a local LLM such as Ollama (e.g. model `qwen2.5:7b` at `http://localhost:11434/v1`, no API key needed — see [AI Providers](#-ai-providers-openai-ollama-and-other-local-llms)) for context-aware, personalized recommendations.
+6. **Review**: Confirm the discovered defaults and finish setup. The review uses the server's effective configuration, including environment-provided values and secrets that are intentionally blank in the form.
 
-Once setup is complete, settings are permanently saved to the `recommendarr.db` SQLite database inside your Docker volume.
+When setup is complete, UI changes are saved to the `recommendarr.db` SQLite database inside your Docker volume. Unchanged values supplied by environment variables are not copied into the database or overridden. The scheduler starts only after setup is complete.
 
 *If you ever need to change API keys or URLs later, simply click on the **Settings** tab in the app.*
-
-> **Wizard caveats (current behavior):**
-> - The Sonarr, Radarr, and Seerr steps currently **require** a URL + API key to continue — there is no "skip" button yet, even though Seerr (and direct Sonarr/Radarr adds) are optional at runtime. If you don't use one of these services, fill in the fields anyway or set `setup_complete` via the API.
-> - The wizard does **not** collect the required **TMDb API key** (despite the AI step's "TMDb is already configured" hint). Add it under **Settings → Media Server → TMDb API key** (or set `TMDB_API_KEY`) before the first run, otherwise runs fail with a TMDb error.
-> - The scheduler is **enabled by default** (`0 0,8,16 * * *`) and is not gated on setup completion — a fresh, unconfigured instance will attempt scheduled runs and log connection errors until you finish setup or disable it.
 
 ## 🔑 TMDb API Key (Required)
 
@@ -178,7 +173,7 @@ Recommendarr uses [TMDb](https://www.themoviedb.org/) for all movie/series metad
 
 Provide the key in either of these ways:
 
-1. **Web UI (recommended)**: Open **Settings → Media Server** and paste the key into the **TMDb API key** field, then click **Test connection** to verify it. Leave the field blank to keep the existing key.
+1. **Web UI (recommended)**: Enter the key in step 1 of the Setup Wizard or under **Settings → Media Server**, then test the connection. Leave a secret field blank to keep the existing key.
 2. **Environment variable**: Set `TMDB_API_KEY` on the container, e.g. in `docker-compose.yml`:
    ```yaml
    services:
@@ -222,7 +217,7 @@ The AI engine talks to any **OpenAI-compatible** `/v1/chat/completions` endpoint
 
 ## 🗂 Settings Reference
 
-All settings live under the **Settings** tab, split into tabs. Values saved in the UI are stored in SQLite and take precedence over environment variables; defaults apply otherwise. Secret fields (API keys, tokens, webhook URLs) are never sent back to the browser — the API only reports whether each secret is set — and an empty value on save means "keep the existing one".
+All settings live under the **Settings** tab, split into tabs. Values saved in the UI are stored in SQLite and take precedence over environment variables; defaults apply otherwise. Forms start from the effective server configuration, and only fields you change are sent when saving or testing a connection. This preserves environment-provided values instead of accidentally persisting blank or default values over them. Secret fields (API keys, tokens, webhook URLs) are never sent back to the browser — the API only reports whether each secret is set — and an empty value means "keep the existing one". Cron validation uses the effective schedule even when only another setting changes.
 
 | Tab | What you can configure |
 |---|---|
@@ -237,19 +232,15 @@ Additional notes:
 
 - **WATCH_REGION** (used for streaming-provider availability filters) is currently **env-only** — there is no field for it in the UI. Default: `US`.
 - Saved secrets **cannot be cleared** from the UI (blank means "keep"); to rotate a key, type a new value. There is also no UI to re-run the setup wizard once `setup_complete` is set.
-- The notification channel badges read the current form fields, so a previously saved Discord/Telegram credential can show "Needs config" after a reload until you re-test or re-enter it — the underlying saved value is still used for sending.
 
 ### Adding to your library
 
-- With **Seerr configured**, approving a recommendation (or auto-add) creates a request in Seerr, which forwards it to Sonarr/Radarr using its own quality profiles, root folders, and search settings. The add modal skips profile/folder selection in this mode.
-- Without Seerr, approving opens a modal to choose the **quality profile**, **root folder**, and whether to **search immediately**, then adds the title directly to Radarr (movies, matched by title for correctness) or Sonarr (series, matched by title with TVDb fallback), applying your configured tag.
-- "Add to library" looks the recommendation up among the **50 most recently created** rows; for older entries it reports "Recommendation not found". Reject / return-to-queue / already-watched actions work on any entry.
+- With **Seerr configured**, approving a recommendation (or auto-add) creates a request in Seerr, which forwards it to Sonarr/Radarr using its own quality profiles, root folders, and search settings. Movie and TV request identities are tracked separately, and an "already requested" response is treated as a successful idempotent result. The add modal skips profile/folder selection in this mode.
+- Without Seerr, approving opens a modal to choose the **quality profile**, **root folder**, and whether to **search immediately**, then adds the title directly to Radarr or Sonarr. Title matching is release-year aware when a year is known, with TMDb/TVDb ID fallback, and applies your configured tag. Recommendations are looked up directly by ID, so older entries can still be added.
 
 ## 🔔 Notifications
 
-Enable Discord and/or Telegram under **Settings → Notifications** and press **Send test** to verify delivery. After each engine run that **reaches completion** (manual or scheduled) a summary is sent — watched items analyzed, TMDb/AI candidates, new recommendations saved, items added, and the first recorded error if any. The event toggles work as follows: with **Run complete** on (default), every finished run notifies; with it off, you are notified only when a run produced new recommendations (**New recommendations**) and/or recorded errors (**Errors**).
-
-> **Current limitation:** runs that abort early — e.g. the media server is unreachable, watch history is empty, or TMDb cannot match any watched title — are logged but do **not** trigger a notification, because the notification is only sent at the end of a completed run.
+Enable Discord and/or Telegram under **Settings → Notifications** and press **Send test** to verify delivery. After each engine run (manual or scheduled), including runs that fail before completion, the notification step evaluates a summary containing watched items analyzed, TMDb/AI candidates, new recommendations saved, items added, and the latest error if any. With **Run complete** on (default), every ended run notifies; with it off, you are notified only when a run produced new recommendations (**New recommendations**) and/or recorded errors (**Errors**). Discord and Telegram message-length limits are enforced.
 
 ## 🔧 Environment Variables
 
@@ -285,7 +276,7 @@ Every UI setting has an env-var equivalent. Precedence: **Web UI (SQLite) → en
 | `SCHEDULER_ENABLED` | `true` | Enable the cron scheduler |
 | `CRON_SCHEDULE` | `0 0,8,16 * * *` | Run cadence |
 | `AUTO_ADD` | `false` | Auto-request new recommendations without manual approval |
-| `MAX_RECOMMENDATIONS_PER_RUN` | `20` | Cap on TMDb candidates per run |
+| `MAX_RECOMMENDATIONS_PER_RUN` | `20` | Maximum eligible candidates processed and new recommendations saved per run |
 | `WATCH_HISTORY_LIMIT` | `50` | Watch history depth fetched per run |
 | `DISCORD_ENABLED` / `DISCORD_WEBHOOK_URL` | `false` / — | Discord notifications |
 | `TELEGRAM_ENABLED` / `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | `false` / — / — | Telegram notifications |
@@ -293,17 +284,17 @@ Every UI setting has an env-var equivalent. Precedence: **Web UI (SQLite) → en
 
 Boolean env vars must be the exact lowercase string `true` to count as enabled (`1`, `TRUE`, `yes` all evaluate to false).
 
-> **Env-only deployments, read this before saving in the UI:** the Settings form is populated from SQLite only, so env-provided values are invisible in the form. Saving the Settings page writes **every** form field to SQLite — including blank/default ones — and a saved (even empty) value takes precedence over the env var. Secret fields are protected (blank = keep existing), but non-secret values such as URLs, cron schedule, and limits will be overridden by whatever the form shows. Either fill in the form before saving, or avoid saving in the UI on purely env-configured instances.
+> **Env-only deployments:** effective environment values are visible in the Settings form. Saving sends only fields changed in the UI, so unchanged environment-provided URLs, schedules, limits, and other values are not persisted over or hidden by blank defaults.
 
 ## 💾 Data & Persistence
 
 All state lives in a single SQLite database (`DATABASE_PATH`, default `/app/data/recommendarr.db` in Docker) using WAL mode:
 
-- `recommendations` — every surfaced title with status (`pending` / `rejected` / `added`; `approved` exists in the schema but is unused), source (`tmdb` / `ai`), feedback, and metadata. Duplicates are prevented by TMDb ID + media type.
-- `settings` — all UI-saved configuration.
-- `logs` — engine, scheduler, connector, and notification activity (viewable and clearable on the Logs page). **The logs table grows indefinitely** — there is no automatic retention; clear it manually from the Logs page. Note the dashboard derives its "last run" summary by parsing the most recent ~250 log lines, so very verbose runs can push the run start out of that window.
+- `recommendations` — surfaced titles with status (`pending` / `approved` / `rejected` / `added`; `approved` is schema-reserved and not currently set by the UI), source (`tmdb` / `ai`), feedback, and metadata. TMDb duplicate checks are namespaced by media type so a movie and series can share a numeric ID safely.
+- `settings` — UI-saved configuration changes (not a copy of unchanged environment-provided values).
+- `logs` — engine, scheduler, connector, and notification activity (viewable and clearable on the Logs page). **The logs table grows indefinitely** — there is no automatic retention; clear it manually from the Logs page. The dashboard reads the complete latest run by log ID, with a bounded 250-entry fallback for legacy logs that have no run-start marker.
 
-Timestamps are stored as UTC strings (`datetime('now')`). The UI parses them as local time, so displayed log/recommendation times can appear offset by your timezone offset.
+Timestamps are stored as UTC strings (`datetime('now')`). The UI explicitly interprets SQLite timestamps as UTC and then displays them in the browser's local timezone.
 
 Back up the Docker volume (`recommendarr-data`) to preserve settings, history, and logs.
 
@@ -332,18 +323,7 @@ The web UI talks to these internal API routes (all JSON, no authentication — s
 Documented current behavior that may surprise you (many are candidates for future fixes):
 
 - **No authentication** — every API route is open. Run on a trusted LAN or behind an authenticating reverse proxy only.
-- **Setup wizard** cannot skip Sonarr/Radarr/Seerr and does not collect the TMDb key (see wizard caveats above).
-- **Scheduler runs before setup is complete** (enabled by default). Settings saves sync it immediately, and a background watcher also re-syncs it every ~30 seconds.
-- **UI saves override env vars** for non-secret values (see the env-var warning above).
-- **Genre filters are movie-leaning**: the selectable genre list uses TMDb movie genre names. TV-specific genres (e.g. "Sci-Fi & Fantasy", "Action & Adventure") aren't selectable, and series carrying those labels can be filtered out when you pick the movie-named equivalent (e.g. "Sci-Fi").
-- **Minimum-rating and provider filters do not constrain every candidate**: minimum-rating shapes TMDb `/discover` results and the AI prompt; provider filters shape `/discover` only. Baseline recommendations generated from watched seeds are not re-checked against either filter. Discover also applies a built-in rating ≥ 7.0 / ≥ 300 votes floor when no minimum rating is set, even though the UI says "No rating floor".
-- **Seerr duplicate checks key on TMDb ID alone** (no media type). TMDb movie and TV ID spaces are independent and can collide numerically, so a requested TV show can very occasionally cause an unrelated movie to be skipped as "already requested".
-- **Auto-add** processes all surfaced candidates (including still-pending titles from previous runs), not just newly created ones.
-- **"Add to library" is limited to the 50 most recent recommendations** (older ones report "not found"); other actions are unaffected.
-- **Error notifications only fire for completed runs**; early aborts are log-only. The summary's "Latest error" line actually shows the *first* recorded error.
-- **TMDb candidate counts** in the run summary/dashboard are logged before creator-following and keyword discovery additions, so they undercount the true candidate total.
-- **Plex history has no per-user selector in Recommendarr** and is merged per section rather than globally sorted, so cross-section recency ordering is approximate. **Jellyfin/Emby queries exclude episodes and require the series played flag.**
-- **UI timestamps can appear timezone-shifted** (UTC storage parsed as local time), and the Settings notification badges can show "Needs config" for credentials that are actually saved.
+- **Plex history has no per-user selector in Recommendarr.** **Jellyfin/Emby queries exclude episodes and require the series played flag.**
 - **No request timeouts** on most outbound HTTP clients (media server, Sonarr/Radarr/Seerr, TMDb, notifications) — a hung service can stall a run until the TCP stack gives up. Only the Floppy client sets an explicit timeout (15 s).
 - **No way to delete recommendations** (only status changes), clear a saved secret, or re-run the setup wizard from the UI.
 
@@ -352,7 +332,6 @@ Documented current behavior that may surprise you (many are candidates for futur
 - Recommendarr ships **without authentication** — it is intended to be reachable only on your local network or behind a reverse proxy with auth. Do not expose it publicly.
 - Secret values are never returned to the browser; the settings API only reports whether each secret is set (`hasApiKey`-style flags). Blank secret fields on save mean "keep the existing value".
 - Plex/Jellyfin/Emby images can be loaded through the server-side `/api/media-image` proxy so access tokens stay on the server. The proxy only allows `/library/...` and `/Items/...` image paths on the configured media server. (Note: recommendation posters come from TMDb's public image CDN and don't need the proxy.)
-- The settings API accepts any key names (no whitelist validation) — another reason not to expose it publicly.
 
 ## 🏗 Built With
 - [Next.js](https://nextjs.org/) (App Router, API routes, standalone Docker output)
@@ -371,12 +350,9 @@ npx tsc --noEmit  # typecheck
 npx vitest run    # tests
 ```
 
-Tests live in `tests/` and mix mocked integration tests (engine, Floppy merge logic) with **live** TMDb/AI tests:
+Tests live in `tests/` and include mocked engine, TMDb, Seerr, Floppy, database, settings-route, settings-form, genre, and UI-utility coverage. Live TMDb/AI tests are **opt-in** so missing or placeholder credentials do not cause failures or unexpected network calls. To run them explicitly, set `RUN_LIVE_TESTS=true` and provide a real `TMDB_API_KEY` and/or enable AI with `AI_ENABLED=true` plus `AI_API_KEY` (or an OpenAI-compatible local provider).
 
-- **TMDb live tests** (`tmdb.integration.test.ts`) hit the real API and **require `TMDB_API_KEY` plus network access** — without them they fail rather than skip, so set the env var or expect those few failures locally. CI provides the secret on trusted branches, but fork PRs may not receive it.
-- **AI live tests** (`ai-recommender.integration.test.ts`) self-skip when AI is disabled or no `AI_API_KEY` is set.
-
-The GitHub Actions `Test` workflow runs typecheck + vitest on every PR and push to `main`; the `Docker` workflow builds and pushes multi-arch images on version tags, releases, and every push to `main`.
+The GitHub Actions `Test` workflow runs typecheck + the normal vitest suite on every PR and push to `main`; the `Docker` workflow builds and pushes multi-arch images on version tags, releases, and every push to `main`.
 
 ## 🤝 Contribution
 Contributions, issues, and feature requests are welcome! Feel free to check the [issues page](https://github.com/panic3564/recommendarr/issues).

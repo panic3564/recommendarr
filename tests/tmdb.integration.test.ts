@@ -14,6 +14,10 @@ import {
 import * as config from '../src/lib/config';
 import type { AppConfig } from '../src/lib/config';
 
+const describeLiveTmdb = process.env.RUN_LIVE_TESTS === 'true' && process.env.TMDB_API_KEY
+    ? describe
+    : describe.skip;
+
 // INCREASE TIMEOUT for real API calls
 describe('TMDb Live Integration Tests', () => {
 
@@ -21,7 +25,7 @@ describe('TMDb Live Integration Tests', () => {
         vi.restoreAllMocks();
     });
 
-    describe('Live Happy Paths', () => {
+    describeLiveTmdb('Live Happy Paths', () => {
         it('should successfully search for Inception', async () => {
             const result = await searchTmdb('Inception', 'movie');
             expect(result).toBeDefined();
@@ -155,7 +159,7 @@ describe('TMDb Live Integration Tests', () => {
         });
     });
     
-    describe('Edge Cases (No Network Mocks)', () => {
+    describeLiveTmdb('Edge Cases (No Network Mocks)', () => {
          it('should return null searching for empty/unfindable item', async () => {
              const result = await searchTmdb('ZZZZZ123498xxx', 'movie');
              expect(result).toBeNull();

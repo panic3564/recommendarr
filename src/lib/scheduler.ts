@@ -1,5 +1,5 @@
 import cron, { type ScheduledTask } from 'node-cron';
-import { getConfig } from './config';
+import { getConfig, isSetupComplete } from './config';
 import { addLog } from './database';
 import { getIsRunning, runRecommendationEngine } from './engine';
 
@@ -44,7 +44,8 @@ function stopTask(task: ScheduledTask | null) {
 export function syncRecommendationScheduler() {
     const state = getSchedulerState();
     const scheduler = getConfig().scheduler;
-    const signature = `${scheduler.enabled}:${scheduler.cronSchedule}`;
+    const setupComplete = isSetupComplete();
+    const signature = `${setupComplete}:${scheduler.enabled}:${scheduler.cronSchedule}`;
 
     if (state.signature === signature) {
         return;
@@ -56,6 +57,11 @@ export function syncRecommendationScheduler() {
 
     if (!scheduler.enabled) {
         addLog({ level: 'INFO', message: 'Scheduler disabled from settings', source: 'scheduler' });
+        return;
+    }
+
+    if (!setupComplete) {
+        addLog({ level: 'INFO', message: 'Scheduler waiting for initial setup to complete', source: 'scheduler' });
         return;
     }
 
@@ -114,14 +120,16 @@ function computeNextRunFromSchedule(cronSchedule: string): string | null {
 export function getSchedulerSnapshot(): SchedulerSnapshot {
     const scheduler = getConfig().scheduler;
     const state = getSchedulerState();
-    const signature = `${scheduler.enabled}:${scheduler.cronSchedule}`;
+    const setupComplete = isSetupComplete();
+    const signature = `${setupComplete}:${scheduler.enabled}:${scheduler.cronSchedule}`;
     const liveTaskActive = state.signature === signature && Boolean(state.task);
+    const enabled = scheduler.enabled && setupComplete;
 
     return {
-        enabled: scheduler.enabled,
+        enabled,
         cronSchedule: scheduler.cronSchedule,
         autoAdd: scheduler.autoAdd,
-        nextRun: scheduler.enabled
+        nextRun: enabled
             ? (liveTaskActive ? state.task?.getNextRun()?.toISOString() || null : computeNextRunFromSchedule(scheduler.cronSchedule))
             : null,
         active: liveTaskActive,

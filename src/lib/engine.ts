@@ -1,11 +1,12 @@
 import { createMediaServerConnector } from './media-server';
 import { getFloppyWatchHistory, isFloppyConfigured, mergeWatchHistory } from './floppy';
-import { getRecommendationsForItem, getTmdbExternalIds, searchTmdb, discoverByFilters, getTmdbCredits, searchTmdbKeyword, discoverByKeywords, discoverByCrew, GENRE_MAP } from './tmdb';
+import { getRecommendationsForItem, getTmdbExternalIds, getTmdbWatchProviderIds, searchTmdb, discoverByFilters, getTmdbCredits, searchTmdbKeyword, discoverByKeywords, discoverByCrew } from './tmdb';
 import { getAiRecommendations, generateTasteProfile, TasteProfile } from './ai-recommender';
 import { addMovieToRadarr, getAllRadarrMovies } from './radarr';
 import { addSeriesToSonarr, getAllSonarrSeries } from './sonarr';
-import { isSeerrConfigured, getAllSeerrRequestedTmdbIds, requestMovieOnSeerr, requestSeriesOnSeerr } from './seerr';
-import { addRecommendation, addLog, getFeedbackProfile, getRecommendations, recommendationExists, updateRecommendationStatus } from './database';
+import { isSeerrConfigured, getAllSeerrRequestedKeys, getSeerrRequestKey, requestMovieOnSeerr, requestSeriesOnSeerr } from './seerr';
+import { addRecommendation, addLog, getFeedbackProfile, getRecommendationById, recommendationExists, updateRecommendationStatus } from './database';
+import { genreMatches, mapGenreIds } from './genres';
 import { getConfig } from './config';
 import { notifyRunResult } from './notifications';
 import type { FeedbackProfile, Recommendation, WatchedItem } from './types';
@@ -26,7 +27,7 @@ interface LibrarySets {
     radarrTitles: Set<string>;
     sonarrTvdbIds: Set<number>;
     sonarrTitles: Set<string>;
-    seerrTmdbIds: Set<number>;
+    seerrRequestKeys: Set<string>;
     watchedTitles: Set<string>;
 }
 
@@ -39,7 +40,7 @@ async function inferPreferredLanguages(items: WatchedItem[]): Promise<string[]> 
         if (!language) {
             try {
                 const type = item.mediaType === 'movie' ? 'movie' : 'tv';
-                const tmdbResult = await searchTmdb(item.title, type);
+                const tmdbResult = await searchTmdb(item.title, type, item.year);
                 language = tmdbResult?.original_language?.toLowerCase();
                 if (language) {
                     item.language = language;
@@ -90,19 +91,25 @@ function scoreRecommendation(
 
     if (rec.source === 'ai') score += 0.4;
 
-    const recGenres = (rec.genres || []).map((genre) => genre.toLowerCase());
+    const recGenres = rec.genres || [];
     for (const genre of feedbackProfile.preferredGenres) {
-        if (recGenres.includes(genre)) score += 1.25;
+        if (recGenres.some((recGenre) => genreMatches(recGenre, genre))) score += 1.25;
     }
     for (const genre of feedbackProfile.avoidedGenres) {
-        if (recGenres.includes(genre)) score -= 1.5;
+        if (recGenres.some((recGenre) => genreMatches(recGenre, genre))) score -= 1.5;
     }
 
     if (feedbackProfile.preferredMediaTypes.includes(rec.mediaType)) score += 0.75;
     if (feedbackProfile.avoidedMediaTypes.includes(rec.mediaType)) score -= 1.0;
 
-    if (rec.year && feedbackProfile.feedbackReasons.too_old && rec.year < 2005) {
-        score -= Math.min(2, feedbackProfile.feedbackReasons.too_old * 0.4);
+    const tooOldCount = feedbackProfile.feedbackReasons.too_old || 0;
+    if (
+        rec.year &&
+        tooOldCount > 0 &&
+        feedbackProfile.tooOldCutoff !== undefined &&
+        rec.year <= feedbackProfile.tooOldCutoff
+    ) {
+        score -= Math.min(2, tooOldCount * 0.4);
     }
 
     if (feedbackProfile.rejectedTitles.includes(rec.title.toLowerCase())) {
@@ -146,6 +153,16 @@ export async function runRecommendationEngine(
         addedToArr: 0,
         errors: [],
     };
+    let notificationSent = false;
+    const sendRunNotification = async () => {
+        if (notificationSent) return;
+        notificationSent = true;
+        try {
+            await notifyRunResult(result, source);
+        } catch (err) {
+            addLog({ level: 'WARN', message: `Notification delivery failed: ${(err as Error).message}`, source: 'notifications' });
+        }
+    };
 
     try {
         addLog({
@@ -161,7 +178,7 @@ export async function runRecommendationEngine(
             radarrTitles: new Set<string>(),
             sonarrTvdbIds: new Set<number>(),
             sonarrTitles: new Set<string>(),
-            seerrTmdbIds: new Set<number>(),
+            seerrRequestKeys: new Set<string>(),
             watchedTitles: new Set<string>(),
         };
 
@@ -189,9 +206,9 @@ export async function runRecommendationEngine(
 
         try {
             if (isSeerrConfigured()) {
-                const seerrIds = await getAllSeerrRequestedTmdbIds();
-                for (const id of seerrIds) library.seerrTmdbIds.add(id);
-                addLog({ level: 'INFO', message: `📚 Loaded ${seerrIds.size} existing requests from Seerr`, source: 'engine' });
+                const seerrKeys = await getAllSeerrRequestedKeys();
+                for (const key of seerrKeys) library.seerrRequestKeys.add(key);
+                addLog({ level: 'INFO', message: `📚 Loaded ${seerrKeys.size} existing requests from Seerr`, source: 'engine' });
             }
         } catch (err) {
             addLog({ level: 'WARN', message: `Could not load Seerr requests: ${(err as Error).message}`, source: 'engine' });
@@ -228,7 +245,7 @@ export async function runRecommendationEngine(
             result.watchedCount = watchHistory.length;
             // Add watched titles to the exclusion set
             for (const w of watchHistory) {
-                library.watchedTitles.add(w.title.toLowerCase());
+                library.watchedTitles.add(`${w.mediaType}:${w.title.toLowerCase()}`);
             }
             addLog({ level: 'INFO', message: `📺 Found ${watchHistory.length} watched items`, source: 'engine' });
         } catch (err) {
@@ -303,10 +320,16 @@ export async function runRecommendationEngine(
         }
 
         // Step 2b: Filter-driven discovery via TMDb /discover endpoint
-        if (
-            (filters && (filters.genres?.length || filters.yearMin || filters.yearMax || (filters.language && filters.language !== 'all') || (filters.mediaType && filters.mediaType !== 'all')))
-            || preferredLanguages.length > 0
-        ) {
+        const hasDiscoveryFilters = Boolean(filters && (
+            filters.genres?.length ||
+            filters.yearMin ||
+            filters.yearMax ||
+            (filters.language && filters.language !== 'all') ||
+            (filters.mediaType && filters.mediaType !== 'all') ||
+            (filters.minRating && filters.minRating > 0) ||
+            filters.providers?.length
+        ));
+        if (hasDiscoveryFilters) {
             try {
                 addLog({ level: 'INFO', message: `🔍 Running filter-driven TMDb discovery...`, source: 'engine' });
                 const discoverRecs = await discoverByFilters({
@@ -325,9 +348,6 @@ export async function runRecommendationEngine(
                 result.errors.push(`TMDb discover error: ${(err as Error).message}`);
             }
         }
-
-        result.tmdbRecommendations = allTmdbRecs.length;
-        addLog({ level: 'INFO', message: `🎯 TMDb found ${allTmdbRecs.length} recommendations`, source: 'engine' });
 
         // Step 2c: Creator Following (Director extraction for Top 2 movies)
         try {
@@ -388,32 +408,34 @@ export async function runRecommendationEngine(
             }
         }
 
+        result.tmdbRecommendations = allTmdbRecs.length;
+        addLog({ level: 'INFO', message: `🎯 TMDb found ${allTmdbRecs.length} recommendations`, source: 'engine' });
+
         // Step 4: Merge, deduplicate, and save
         const allRecs = [...allTmdbRecs, ...aiRecs]
             .toSorted((a, b) => scoreRecommendation(b, feedbackProfile, preferredLanguages) - scoreRecommendation(a, feedbackProfile, preferredLanguages));
         const seen = new Set<string>();
-        const uniqueRecs: Recommendation[] = [];
+        const newUniqueRecs: Recommendation[] = [];
+        const watchProviderCache = new Map<string, Set<number> | null>();
         let newCount = 0;
+        let processedCount = 0;
+        const maxProcessed = Math.max(1, cfg.app.maxRecommendationsPerRun);
 
         // Cache TMDb title lookups within this run so repeated titles don't re-hit the API
         const tmdbLookupCache = new Map<string, Awaited<ReturnType<typeof searchTmdb>>>();
-        const lookupTmdb = async (title: string, type: 'movie' | 'tv') => {
-            const cacheKey = `${type}:${title.toLowerCase()}`;
+        const lookupTmdb = async (title: string, type: 'movie' | 'tv', year?: number) => {
+            const cacheKey = `${type}:${title.toLowerCase()}:${year || ''}`;
             if (!tmdbLookupCache.has(cacheKey)) {
-                tmdbLookupCache.set(cacheKey, await searchTmdb(title, type));
+                tmdbLookupCache.set(cacheKey, await searchTmdb(title, type, year));
             }
             return tmdbLookupCache.get(cacheKey) || null;
         };
 
         for (const rec of allRecs) {
-            const key = rec.tmdbId ? `tmdb:${rec.tmdbId}` : `title:${rec.title.toLowerCase()}`;
-            if (seen.has(key)) continue;
-            seen.add(key);
-
             // Resolve missing metadata (poster, overview, genres) via TMDb
             if (!rec.posterUrl || !rec.tmdbId || !rec.language || !rec.genres?.length || !rec.overview || !rec.voteAverage) {
                 const type = rec.mediaType === 'movie' ? 'movie' : 'tv';
-                const tmdbResult = await lookupTmdb(rec.title, type);
+                const tmdbResult = await lookupTmdb(rec.title, type, rec.year);
 
                 if (tmdbResult) {
                     rec.tmdbId = tmdbResult.id;
@@ -423,9 +445,9 @@ export async function runRecommendationEngine(
                         ? `https://image.tmdb.org/t/p/w500${tmdbResult.poster_path}`
                         : undefined);
                     rec.voteAverage = rec.voteAverage || tmdbResult.vote_average;
-                    rec.genres = rec.genres?.length ? rec.genres : (
-                        tmdbResult.genre_ids?.map((id: number) => GENRE_MAP[id] || '').filter(Boolean)
-                    );
+                    rec.genres = rec.genres?.length
+                        ? rec.genres
+                        : mapGenreIds(tmdbResult.genre_ids, rec.mediaType);
                     rec.year = rec.year || (tmdbResult.release_date
                         ? parseInt(tmdbResult.release_date.substring(0, 4))
                         : tmdbResult.first_air_date
@@ -433,6 +455,12 @@ export async function runRecommendationEngine(
                             : undefined);
                 }
             }
+
+            const key = rec.tmdbId
+                ? `tmdb:${rec.mediaType}:${rec.tmdbId}`
+                : `title:${rec.mediaType}:${rec.title.toLowerCase()}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
 
             // Check if already in Sonarr/Radarr library (using pre-fetched sets)
             let alreadyExists = false;
@@ -462,12 +490,15 @@ export async function runRecommendationEngine(
             }
 
             // Also skip if already requested through Seerr
-            if (rec.tmdbId && library.seerrTmdbIds.has(rec.tmdbId)) {
-                alreadyExists = true;
+            if (rec.tmdbId) {
+                const seerrType = rec.mediaType === 'movie' ? 'movie' : 'tv';
+                if (library.seerrRequestKeys.has(getSeerrRequestKey(seerrType, rec.tmdbId))) {
+                    alreadyExists = true;
+                }
             }
 
             // Also skip if title matches something already watched
-            if (library.watchedTitles.has(titleLower)) {
+            if (library.watchedTitles.has(`${rec.mediaType}:${titleLower}`)) {
                 alreadyExists = true;
             }
             if (feedbackProfile.rejectedTitles.includes(titleLower)) {
@@ -481,10 +512,11 @@ export async function runRecommendationEngine(
 
             // Apply user filters
             if (filters) {
-                // Genre filter
                 if (filters.genres && filters.genres.length > 0) {
-                    const recGenres = (rec.genres || []).map(g => g.toLowerCase());
-                    const matchesGenre = filters.genres.some((fg: string) => recGenres.includes(fg.toLowerCase()));
+                    const recGenres = rec.genres || [];
+                    const matchesGenre = filters.genres.some((filterGenre) =>
+                        recGenres.some((recGenre) => genreMatches(recGenre, filterGenre))
+                    );
                     if (!matchesGenre) {
                         addLog({ level: 'DEBUG', message: `Filtered out "${rec.title}" — does not match genre filter`, source: 'engine' });
                         continue;
@@ -497,8 +529,11 @@ export async function runRecommendationEngine(
                     }
                 }
 
-                // Year range filter
-                if (rec.year) {
+                if (filters.yearMin || filters.yearMax) {
+                    if (!rec.year) {
+                        addLog({ level: 'DEBUG', message: `Filtered out "${rec.title}" — release year is unknown`, source: 'engine' });
+                        continue;
+                    }
                     if (filters.yearMin && rec.year < filters.yearMin) {
                         addLog({ level: 'DEBUG', message: `Filtered out "${rec.title}" (${rec.year}) — before year range`, source: 'engine' });
                         continue;
@@ -508,20 +543,53 @@ export async function runRecommendationEngine(
                         continue;
                     }
                 }
-                // Media type filter
                 if (filters.mediaType && filters.mediaType !== 'all' && rec.mediaType !== filters.mediaType) {
                     addLog({ level: 'DEBUG', message: `Filtered out "${rec.title}" — type ${rec.mediaType} doesn't match filter ${filters.mediaType}`, source: 'engine' });
                     continue;
                 }
+                if (filters.minRating && filters.minRating > 0) {
+                    if (!rec.voteAverage || rec.voteAverage < filters.minRating) {
+                        addLog({ level: 'DEBUG', message: `Filtered out "${rec.title}" — rating ${rec.voteAverage || 'unknown'} is below ${filters.minRating}`, source: 'engine' });
+                        continue;
+                    }
+                }
+                if (filters.providers && filters.providers.length > 0) {
+                    if (!rec.tmdbId) {
+                        addLog({ level: 'DEBUG', message: `Filtered out "${rec.title}" — provider availability cannot be verified`, source: 'engine' });
+                        continue;
+                    }
+                    const type = rec.mediaType === 'movie' ? 'movie' : 'tv';
+                    const cacheKey = `${type}:${rec.tmdbId}`;
+                    let providerIds: Set<number> | null | undefined;
+                    if (watchProviderCache.has(cacheKey)) {
+                        providerIds = watchProviderCache.get(cacheKey);
+                    } else {
+                        providerIds = await getTmdbWatchProviderIds(rec.tmdbId, type, cfg.tmdb.watchRegion);
+                        watchProviderCache.set(cacheKey, providerIds);
+                    }
+                    if (!providerIds || !filters.providers.some((id) => providerIds.has(id))) {
+                        addLog({
+                            level: 'DEBUG',
+                            message: `Filtered out "${rec.title}" — ${providerIds ? 'no matching streaming provider' : 'streaming provider availability could not be verified'}`,
+                            source: 'engine',
+                        });
+                        continue;
+                    }
+                }
             }
 
-            // Save to DB — keep the returned record so the id is available for
-            // the auto-add status update below (addRecommendation dedups by
-            // tmdb_id and returns the existing row for known titles)
+            if (processedCount >= maxProcessed) {
+                addLog({ level: 'INFO', message: `⛔ Reached the ${maxProcessed} recommendation limit for this run`, source: 'engine' });
+                break;
+            }
+            processedCount++;
+
             const alreadyStored = rec.tmdbId ? recommendationExists(rec.tmdbId, rec.mediaType) : false;
             const saved = addRecommendation(rec);
-            uniqueRecs.push(saved);
-            if (!alreadyStored) newCount++;
+            if (!alreadyStored) {
+                newCount++;
+                newUniqueRecs.push(saved);
+            }
         }
 
         result.totalNew = newCount;
@@ -531,7 +599,7 @@ export async function runRecommendationEngine(
         const schedulerCfg = getConfig().scheduler;
         if (schedulerCfg.autoAdd) {
             const useSeerr = isSeerrConfigured();
-            for (const rec of uniqueRecs) {
+            for (const rec of newUniqueRecs) {
                 try {
                     if (useSeerr && rec.tmdbId) {
                         const res = rec.mediaType === 'movie'
@@ -578,12 +646,38 @@ export async function runRecommendationEngine(
             }),
         });
 
-        await notifyRunResult(result, source);
-
         return result;
+    } catch (err) {
+        const message = (err as Error).message;
+        if (!result.errors.includes(message)) {
+            result.errors.push(message);
+        }
+        addLog({ level: 'ERROR', message: `Engine run failed: ${message}`, source: 'engine' });
+        throw err;
     } finally {
         isRunning = false;
+        await sendRunNotification();
     }
+}
+
+function findTitleMatch(
+    results: Record<string, unknown>[],
+    title: string,
+    year?: number
+): Record<string, unknown> | undefined {
+    const normalizedTitle = title.trim().toLowerCase();
+    const exactMatches = results.filter(
+        (result) => String(result.title || '').trim().toLowerCase() === normalizedTitle
+    );
+    const fuzzyMatches = results.filter((result) => {
+        const candidate = String(result.title || '').trim().toLowerCase();
+        return candidate.includes(normalizedTitle) || normalizedTitle.includes(candidate);
+    });
+
+    if (year) {
+        return [...exactMatches, ...fuzzyMatches].find((result) => Number(result.year) === year);
+    }
+    return exactMatches[0] || fuzzyMatches[0];
 }
 
 // Approve and add a single recommendation
@@ -597,8 +691,7 @@ export async function approveAndAdd(
     recommendationId: string,
     options: AddOptions = {}
 ): Promise<{ success: boolean; message: string }> {
-    const recs = getRecommendations();
-    const rec = recs.find((r) => r.id === recommendationId);
+    const rec = getRecommendationById(recommendationId);
     if (!rec) return { success: false, message: 'Recommendation not found' };
 
     const useSeerr = isSeerrConfigured();
@@ -618,21 +711,7 @@ export async function approveAndAdd(
             const { lookupMovieByTerm } = await import('./radarr');
             const searchResults = await lookupMovieByTerm(rec.title);
 
-            // Find the best match by title
-            let matchedMovie = searchResults.find(
-                (m: Record<string, unknown>) =>
-                    (m.title as string || '').toLowerCase() === rec.title.toLowerCase()
-            );
-
-            // If no exact match, try fuzzy on first result
-            if (!matchedMovie && searchResults.length > 0) {
-                const firstResult = searchResults[0] as Record<string, unknown>;
-                const firstTitle = (firstResult.title as string || '').toLowerCase();
-                const recTitle = rec.title.toLowerCase();
-                if (firstTitle.includes(recTitle) || recTitle.includes(firstTitle)) {
-                    matchedMovie = firstResult;
-                }
-            }
+            const matchedMovie = findTitleMatch(searchResults, rec.title, rec.year);
 
             if (matchedMovie) {
                 const correctTmdbId = matchedMovie.tmdbId as number;
@@ -691,22 +770,7 @@ export async function approveAndAdd(
             const { lookupSeriesByTerm } = await import('./sonarr');
             const searchResults = await lookupSeriesByTerm(rec.title);
 
-            // Find the best match by title
-            let matchedSeries = searchResults.find(
-                (s: Record<string, unknown>) =>
-                    (s.title as string || '').toLowerCase() === rec.title.toLowerCase()
-            );
-
-            // If no exact match, try a fuzzy match on the first result
-            if (!matchedSeries && searchResults.length > 0) {
-                const firstResult = searchResults[0] as Record<string, unknown>;
-                const firstTitle = (firstResult.title as string || '').toLowerCase();
-                const recTitle = rec.title.toLowerCase();
-                // Only accept if the title is reasonably similar
-                if (firstTitle.includes(recTitle) || recTitle.includes(firstTitle)) {
-                    matchedSeries = firstResult;
-                }
-            }
+            const matchedSeries = findTitleMatch(searchResults, rec.title, rec.year);
 
             if (!matchedSeries) {
                 // Fallback: try TVDb lookup if available

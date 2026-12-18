@@ -1,7 +1,10 @@
 import axios from 'axios';
 import { getConfig } from './config';
 import { addLog } from './database';
+import { getGenreIdsForFilters, mapGenreIds } from './genres';
 import type { Recommendation, WatchedItem } from './types';
+
+export { GENRE_MAP } from './genres';
 
 // ============================================
 // TMDb Service
@@ -42,24 +45,37 @@ interface TmdbCredits {
     }>;
 }
 
-// Genre ID map (TMDb standard)
-export const GENRE_MAP: Record<number, string> = {
-    28: 'Action', 12: 'Adventure', 16: 'Animation', 35: 'Comedy',
-    80: 'Crime', 99: 'Documentary', 18: 'Drama', 10751: 'Family',
-    14: 'Fantasy', 36: 'History', 27: 'Horror', 10402: 'Music',
-    9648: 'Mystery', 10749: 'Romance', 878: 'Sci-Fi', 10770: 'TV Movie',
-    53: 'Thriller', 10752: 'War', 37: 'Western',
-    10759: 'Action & Adventure', 10762: 'Kids', 10763: 'News',
-    10764: 'Reality', 10765: 'Sci-Fi & Fantasy', 10766: 'Soap',
-    10767: 'Talk', 10768: 'War & Politics',
-};
+function getResultYear(result: TmdbResult): number | undefined {
+    const date = result.release_date || result.first_air_date;
+    if (!date) return undefined;
+    const year = Number(date.substring(0, 4));
+    return Number.isNaN(year) ? undefined : year;
+}
 
-export async function searchTmdb(title: string, type: 'movie' | 'tv'): Promise<TmdbResult | null> {
+export async function searchTmdb(
+    title: string,
+    type: 'movie' | 'tv',
+    year?: number
+): Promise<TmdbResult | null> {
     try {
-        const res = await getTmdbClient().get(`/search/${type}`, {
-            params: { query: title },
-        });
-        return res.data.results?.[0] || null;
+        const client = getTmdbClient();
+        const params: Record<string, string | number> = { query: title };
+        if (year) {
+            params[type === 'movie' ? 'primary_release_year' : 'first_air_date_year'] = year;
+        }
+
+        let res = await client.get(`/search/${type}`, { params });
+        let results: TmdbResult[] = res.data.results || [];
+
+        if (results.length === 0 && year) {
+            res = await client.get(`/search/${type}`, { params: { query: title } });
+            results = res.data.results || [];
+        }
+
+        if (year) {
+            return results.find((result) => getResultYear(result) === year) || null;
+        }
+        return results[0] || null;
     } catch (err) {
         addLog({ level: 'ERROR', message: `TMDb search failed for "${title}": ${(err as Error).message}`, source: 'tmdb' });
         return null;
@@ -104,6 +120,25 @@ export async function getTmdbExternalIds(tmdbId: number, type: 'movie' | 'tv'): 
     }
 }
 
+export async function getTmdbWatchProviderIds(
+    tmdbId: number,
+    type: 'movie' | 'tv',
+    region: string
+): Promise<Set<number> | null> {
+    try {
+        const res = await getTmdbClient().get(`/${type}/${tmdbId}/watch/providers`);
+        const providers = res.data.results?.[region]?.flatrate || [];
+        return new Set(providers.map((provider: { id: number }) => provider.id));
+    } catch (err) {
+        addLog({
+            level: 'WARN',
+            message: `TMDb watch-provider lookup failed for ${type}/${tmdbId}: ${(err as Error).message}`,
+            source: 'tmdb',
+        });
+        return null;
+    }
+}
+
 export async function getMediaTrailer(tmdbId: number, type: 'movie' | 'tv' | 'series'): Promise<string | null> {
     try {
         const tmdbType = type === 'series' ? 'tv' : type;
@@ -139,7 +174,7 @@ export function tmdbResultToRecommendation(
         posterUrl: result.poster_path
             ? `https://image.tmdb.org/t/p/w500${result.poster_path}`
             : undefined,
-        genres: result.genre_ids?.map((id) => GENRE_MAP[id] || 'Unknown').filter(Boolean),
+        genres: mapGenreIds(result.genre_ids, type),
         voteAverage: result.vote_average,
         source,
         basedOn,
@@ -158,7 +193,7 @@ export async function getRecommendationsForItem(
 
     // If we don't have a TMDb ID, search for it
     if (!tmdbId) {
-        const result = await searchTmdb(item.title, type);
+        const result = await searchTmdb(item.title, type, item.year);
         if (result) {
             tmdbId = result.id;
         } else {
@@ -177,7 +212,8 @@ export async function getRecommendationsForItem(
     const all = [...recs, ...similar];
 
     for (const result of all) {
-        if (seen.has(result.id) || recommendations.length >= maxPerItem) break;
+        if (recommendations.length >= maxPerItem) break;
+        if (seen.has(result.id)) continue;
         seen.add(result.id);
         recommendations.push(
             tmdbResultToRecommendation(result, item.mediaType, 'tmdb', item.title)
@@ -191,12 +227,6 @@ export async function getRecommendationsForItem(
     });
 
     return recommendations;
-}
-
-// Reverse map: genre name → TMDb genre ID
-const GENRE_NAME_TO_ID: Record<string, number> = {};
-for (const [id, name] of Object.entries(GENRE_MAP)) {
-    GENRE_NAME_TO_ID[name.toLowerCase()] = parseInt(id);
 }
 
 export interface DiscoverFilters {
@@ -226,11 +256,7 @@ export async function discoverByFilters(
         types.push('tv');
     }
 
-    // Convert genre names to TMDb genre IDs
-    const genreIds = (filters.genres || [])
-        .map(name => GENRE_NAME_TO_ID[name.toLowerCase()])
-        .filter(Boolean);
-
+    const requestedGenres = filters.genres || [];
     const languageTargets = filters.language && filters.language !== 'all'
         ? [filters.language.toLowerCase()]
         : (filters.preferredLanguages || [])
@@ -241,25 +267,31 @@ export async function discoverByFilters(
     const resultsPerRequest = Math.max(1, Math.ceil(maxResults / (types.length * requestLanguages.length)));
 
     for (const type of types) {
+        const genreIds = getGenreIdsForFilters(requestedGenres, type);
+        if (requestedGenres.length > 0 && genreIds.length === 0) continue;
+
         for (const languageTarget of requestLanguages) {
         try {
             // Use a random page 1-3 to get some variety across different engine runs
             const randomPage = Math.floor(Math.random() * 3) + 1;
             const params: Record<string, string | number> = {
                 sort_by: 'popularity.desc',
-                'vote_average.gte': filters.minRating || 7.0,
-                'vote_count.gte': 300,
                 page: randomPage,
             };
 
+            if (filters.minRating && filters.minRating > 0) {
+                params['vote_average.gte'] = filters.minRating;
+            }
+
             if (filters.providers && filters.providers.length > 0) {
                 params.with_watch_providers = filters.providers.join('|');
+                params.with_watch_monetization_types = 'flatrate';
                 // TMDb requires a region when filtering by providers
                 params.watch_region = getConfig().tmdb.watchRegion;
             }
 
             if (genreIds.length > 0) {
-                params.with_genres = genreIds.join(',');
+                params.with_genres = genreIds.join('|');
             }
 
             if (languageTarget) {

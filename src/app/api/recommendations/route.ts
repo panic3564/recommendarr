@@ -29,12 +29,13 @@ export async function GET(request: Request) {
         const limit = Number.isNaN(limitParam) ? 50 : Math.max(1, limitParam);
         const offset = Number.isNaN(offsetParam) ? 0 : Math.max(0, offsetParam);
         const countsOnly = searchParams.get('counts') === 'true';
-        const statuses: Recommendation['status'][] | undefined = statusParam
-            ? statusParam
-                .split(',')
-                .map((value) => value.trim())
-                .filter(isRecommendationStatus)
+        const requestedStatuses = statusParam
+            ? statusParam.split(',').map((value) => value.trim())
             : undefined;
+        if (requestedStatuses?.some((value) => !isRecommendationStatus(value))) {
+            return NextResponse.json({ error: 'Invalid status filter' }, { status: 400 });
+        }
+        const statuses = requestedStatuses as Recommendation['status'][] | undefined;
 
         if (countsOnly) {
             const counts = getRecommendationCounts();
@@ -57,6 +58,9 @@ export async function PATCH(request: Request) {
         if (!id || !action) {
             return NextResponse.json({ error: 'id and action required' }, { status: 400 });
         }
+        if (!getRecommendationById(id)) {
+            return NextResponse.json({ error: 'Recommendation not found' }, { status: 404 });
+        }
 
         if (action === 'approve') {
             const options = {
@@ -68,14 +72,20 @@ export async function PATCH(request: Request) {
             return NextResponse.json(result);
         } else if (action === 'reject') {
             const reason = body.feedbackReason as FeedbackReason | undefined;
-            updateRecommendationStatus(id, 'rejected', {
+            const updated = updateRecommendationStatus(id, 'rejected', {
                 reason,
                 notes: body.feedbackNotes as string | undefined,
             });
+            if (!updated) {
+                return NextResponse.json({ error: 'Recommendation not found' }, { status: 404 });
+            }
             const floppy = reason === 'already_watched' ? await markAlreadyWatchedInFloppy(id) : undefined;
             return NextResponse.json({ success: true, message: 'Recommendation rejected', floppy });
         } else if (action === 'already_watched') {
-            updateRecommendationStatus(id, 'rejected', { reason: 'already_watched' });
+            const updated = updateRecommendationStatus(id, 'rejected', { reason: 'already_watched' });
+            if (!updated) {
+                return NextResponse.json({ error: 'Recommendation not found' }, { status: 404 });
+            }
             const floppy = await markAlreadyWatchedInFloppy(id);
             return NextResponse.json({
                 success: true,
@@ -85,7 +95,10 @@ export async function PATCH(request: Request) {
                 floppy,
             });
         } else if (action === 'pending') {
-            updateRecommendationStatus(id, 'pending');
+            const updated = updateRecommendationStatus(id, 'pending');
+            if (!updated) {
+                return NextResponse.json({ error: 'Recommendation not found' }, { status: 404 });
+            }
             return NextResponse.json({ success: true, message: 'Recommendation reset to pending' });
         }
 

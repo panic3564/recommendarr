@@ -1,5 +1,3 @@
-// Setting keys whose values are secrets. These are never returned to the
-// browser in plaintext and an empty value on save means "keep existing".
 export const SECRET_SETTINGS_KEYS: ReadonlySet<string> = new Set([
     'media_server_api_key',
     'plex_token',
@@ -11,4 +9,39 @@ export const SECRET_SETTINGS_KEYS: ReadonlySet<string> = new Set([
     'tmdb_api_key',
     'discord_webhook_url',
     'telegram_bot_token',
+]);
+
+export const SETTINGS_KEYS: ReadonlySet<string> = new Set([
+    ...SECRET_SETTINGS_KEYS,
+    'setup_complete',
+    'media_server_type',
+    'media_server_url',
+    'media_server_user_id',
+    'floppy_enabled',
+    'floppy_url',
+    'watch_history_precedence',
+    'watch_region',
+    'sonarr_url',
+    'sonarr_quality_profile_id',
+    'sonarr_root_folder',
+    'sonarr_tag',
+    'radarr_url',
+    'radarr_quality_profile_id',
+    'radarr_root_folder',
+    'radarr_tag',
+    'seerr_url',
+    'ai_enabled',
+    'ai_provider_url',
+    'ai_model',
+    'scheduler_enabled',
+    'cron_schedule',
+    'auto_add',
+    'max_recommendations',
+    'watch_history_limit',
+    'discord_enabled',
+    'telegram_enabled',
+    'telegram_chat_id',
+    'notify_on_run_complete',
+    'notify_on_new_recommendations',
+    'notify_on_errors',
 ]);

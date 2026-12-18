@@ -5,6 +5,7 @@ interface NotificationPanelProps {
     formData: SettingsFormData;
     updateField: <K extends keyof SettingsFormData>(key: K, value: SettingsFormData[K]) => void;
     connResults: Record<string, ConnectionResult>;
+    secretFlags: Record<string, boolean>;
     onTestChannel: (channel: 'discord' | 'telegram') => void;
 }
 
@@ -18,12 +19,19 @@ export function NotificationPanel({
     formData,
     updateField,
     connResults,
+    secretFlags,
     onTestChannel,
 }: NotificationPanelProps) {
-    const discordState = channelStatus(formData.discord_enabled === 'true', Boolean(formData.discord_webhook_url));
+    const discordState = channelStatus(
+        formData.discord_enabled === 'true',
+        Boolean(formData.discord_webhook_url || secretFlags.discord_webhook_url)
+    );
     const telegramState = channelStatus(
         formData.telegram_enabled === 'true',
-        Boolean(formData.telegram_bot_token && formData.telegram_chat_id)
+        Boolean(
+            (formData.telegram_bot_token || secretFlags.telegram_bot_token) &&
+            formData.telegram_chat_id
+        )
     );
 
     return (

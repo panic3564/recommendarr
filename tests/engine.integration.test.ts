@@ -7,6 +7,7 @@ import * as tmdb from '../src/lib/tmdb';
 import * as aiRecommender from '../src/lib/ai-recommender';
 import * as config from '../src/lib/config';
 import * as database from '../src/lib/database';
+import * as notifications from '../src/lib/notifications';
 import type { AppConfig } from '../src/lib/config';
 import type { MediaServerConnector } from '../src/lib/media-server';
 import type { Recommendation, WatchedItem } from '../src/lib/types';
@@ -29,7 +30,30 @@ function createRejectingConnector(error: Error): MediaServerConnector {
     };
 }
 
+function createRecommendation(overrides: Partial<Recommendation> = {}): Recommendation {
+    return {
+        title: 'Recommended Movie',
+        mediaType: 'movie',
+        tmdbId: 999,
+        source: 'tmdb',
+        status: 'pending',
+        overview: 'Test overview',
+        posterUrl: 'https://image.tmdb.org/t/p/w500/poster.jpg',
+        genres: ['Action'],
+        voteAverage: 8,
+        year: 2023,
+        language: 'en',
+        ...overrides,
+    };
+}
+
 describe('Engine Integration Tests (Hybrid Mocking)', () => {
+
+    beforeEach(() => {
+        vi.spyOn(database, 'addLog').mockImplementation(() => {});
+        vi.spyOn(database, 'recommendationExists').mockReturnValue(false);
+        vi.spyOn(notifications, 'notifyRunResult').mockResolvedValue();
+    });
 
     afterEach(() => {
         vi.restoreAllMocks();
@@ -78,6 +102,10 @@ describe('Engine Integration Tests (Hybrid Mocking)', () => {
             const searchResult: SearchTmdbResult = { id: 999, overview: 'Yes', release_date: '2023-01-01', poster_path: '/poster.jpg', vote_average: 7, genre_ids: [28] };
             vi.spyOn(tmdb, 'searchTmdb').mockResolvedValue(searchResult);
             vi.spyOn(tmdb, 'getTmdbExternalIds').mockResolvedValue({ tvdb_id: 1234 });
+            vi.spyOn(tmdb, 'getTmdbCredits').mockResolvedValue(null);
+            vi.spyOn(tmdb, 'discoverByFilters').mockResolvedValue([]);
+            vi.spyOn(tmdb, 'discoverByCrew').mockResolvedValue([]);
+            vi.spyOn(tmdb, 'discoverByKeywords').mockResolvedValue([]);
             vi.spyOn(tmdb, 'getRecommendationsForItem').mockResolvedValue([
                 {
                     title: 'Recommended Movie',
@@ -103,6 +131,8 @@ describe('Engine Integration Tests (Hybrid Mocking)', () => {
             
             expect(result).toHaveProperty('watchedCount');
             expect(result.watchedCount).toBe(2);
+            expect(result.totalNew).toBe(1);
+            expect(result.addedToArr).toBe(1);
             expect(result.errors).toEqual([]);
         }, 15000);
         
@@ -123,6 +153,78 @@ describe('Engine Integration Tests (Hybrid Mocking)', () => {
             const result = await runRecommendationEngine();
             expect(result.watchedCount).toBe(0);
             expect(result.totalNew).toBe(0);
+        });
+
+        it('should enforce genre, year, language, media type, and rating filters on final candidates', async () => {
+            vi.spyOn(tmdb, 'getRecommendationsForItem').mockResolvedValue([
+                createRecommendation({ title: 'Match', tmdbId: 101 }),
+                createRecommendation({ title: 'Wrong year', tmdbId: 102, year: 1999 }),
+                createRecommendation({ title: 'Wrong genre', tmdbId: 103, genres: ['Drama'] }),
+                createRecommendation({ title: 'Wrong rating', tmdbId: 104, voteAverage: 5 }),
+                createRecommendation({ title: 'Wrong language', tmdbId: 105, language: 'es' }),
+                createRecommendation({ title: 'Wrong type', tmdbId: 106, mediaType: 'series' }),
+            ]);
+
+            const result = await runRecommendationEngine({
+                genres: ['Action'],
+                yearMin: 2000,
+                mediaType: 'movie',
+                language: 'en',
+                minRating: 7,
+            });
+
+            expect(result.totalNew).toBe(1);
+            expect(database.addRecommendation).toHaveBeenCalledTimes(1);
+            expect(database.addRecommendation).toHaveBeenCalledWith(
+                expect.objectContaining({ title: 'Match' })
+            );
+        });
+
+        it('should reject candidates when provider availability cannot be verified', async () => {
+            vi.spyOn(tmdb, 'getTmdbWatchProviderIds').mockResolvedValue(null);
+
+            const result = await runRecommendationEngine({ providers: [8] });
+
+            expect(result.totalNew).toBe(0);
+            expect(database.addRecommendation).not.toHaveBeenCalled();
+        });
+
+        it('should accept candidates with a matching flatrate provider', async () => {
+            vi.spyOn(tmdb, 'getTmdbWatchProviderIds').mockResolvedValue(new Set([8]));
+
+            const result = await runRecommendationEngine({ providers: [8] });
+
+            expect(result.totalNew).toBe(1);
+            expect(database.addRecommendation).toHaveBeenCalledTimes(1);
+        });
+
+        it('should cap processed candidates per run', async () => {
+            const realCfg = config.getConfig();
+            vi.spyOn(config, 'getConfig').mockReturnValue({
+                ...realCfg,
+                app: { ...realCfg.app, maxRecommendationsPerRun: 1 },
+                scheduler: { ...realCfg.scheduler, autoAdd: false },
+                ai: { ...realCfg.ai, enabled: false },
+            } as AppConfig);
+            vi.spyOn(tmdb, 'getRecommendationsForItem').mockResolvedValue([
+                createRecommendation({ title: 'First', tmdbId: 101 }),
+                createRecommendation({ title: 'Second', tmdbId: 102 }),
+            ]);
+
+            const result = await runRecommendationEngine();
+
+            expect(result.totalNew).toBe(1);
+            expect(database.addRecommendation).toHaveBeenCalledTimes(1);
+        });
+
+        it('should not auto-add recommendations that were already stored', async () => {
+            vi.spyOn(database, 'recommendationExists').mockReturnValue(true);
+
+            const result = await runRecommendationEngine();
+
+            expect(result.totalNew).toBe(0);
+            expect(result.addedToArr).toBe(0);
+            expect(radarr.addMovieToRadarr).not.toHaveBeenCalled();
         });
 
         it('should filter out AI recommendations whose resolved language does not match the explicit language filter', async () => {
@@ -221,10 +323,11 @@ describe('Engine Integration Tests (Hybrid Mocking)', () => {
              vi.spyOn(mediaServer, 'createMediaServerConnector').mockReturnValue(createRejectingConnector(new Error('Plex Down')));
         });
 
-        it('should safely catch library and history fetch errors', async () => {
+        it('should safely catch library and history fetch errors and still send a run notification', async () => {
             const result = await runRecommendationEngine();
             expect(result.errors.length).toBeGreaterThan(0);
             expect(result.errors[0]).toContain('Failed to fetch watch history');
+            expect(notifications.notifyRunResult).toHaveBeenCalledWith(result, 'manual');
         });
     });
 
@@ -267,12 +370,15 @@ describe('Engine Integration Tests (Hybrid Mocking)', () => {
 
     describe('approveAndAdd', () => {
         beforeEach(() => {
-            vi.spyOn(database, 'getRecommendations').mockReturnValue([
-                { id: '1', title: 'Test Movie', mediaType: 'movie', tmdbId: 100 },
-                { id: '2', title: 'Test Series', mediaType: 'series', tvdbId: 200 },
-                { id: '3', title: 'Missing Series', mediaType: 'series', tmdbId: 300 }, // No tvdb
-                { id: '4', title: 'Bad Type', mediaType: 'unknown' as never }
-            ] as Recommendation[]);
+            const recommendations = [
+                { id: '1', title: 'Test Movie', mediaType: 'movie', tmdbId: 100, status: 'pending' },
+                { id: '2', title: 'Test Series', mediaType: 'series', tvdbId: 200, status: 'pending' },
+                { id: '3', title: 'Missing Series', mediaType: 'series', tmdbId: 300, status: 'pending' },
+                { id: '4', title: 'Bad Type', mediaType: 'unknown', status: 'pending' },
+            ] as Recommendation[];
+            vi.spyOn(database, 'getRecommendationById').mockImplementation(
+                (id) => recommendations.find((recommendation) => recommendation.id === id)
+            );
         });
 
         it('should return error if recommendation not found', async () => {

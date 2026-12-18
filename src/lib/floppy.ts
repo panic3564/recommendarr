@@ -208,9 +208,9 @@ export async function markAsWatchedInFloppy(
 // ============================================
 
 function historyKey(item: WatchedItem): string {
-    if (item.tmdbId) return `tmdb:${item.tmdbId}`;
-    if (item.tvdbId) return `tvdb:${item.tvdbId}`;
-    if (item.imdbId) return `imdb:${item.imdbId}`;
+    if (item.tmdbId) return `tmdb:${item.mediaType}:${item.tmdbId}`;
+    if (item.tvdbId) return `tvdb:${item.mediaType}:${item.tvdbId}`;
+    if (item.imdbId) return `imdb:${item.mediaType}:${item.imdbId}`;
     return `title:${item.mediaType}:${item.title.trim().toLowerCase()}`;
 }
 

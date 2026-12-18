@@ -15,6 +15,7 @@ import type {
     RecommendationFilter,
 } from '@/components/app/models';
 import { EMPTY_DASHBOARD_SUMMARY } from '@/components/app/models';
+import { parseAppDate } from '@/components/app/utils';
 import type { LogEntry, Recommendation } from '@/lib/types';
 
 const RECOMMENDATION_PAGE_SIZE = 24;
@@ -731,7 +732,7 @@ function LogsPage({
                     {logs.map((log) => (
                         <div key={log.id} className="log-entry">
                             <span className={`log-level ${log.level}`}>{log.level}</span>
-                            <span className="log-time">{new Date(log.timestamp).toLocaleString()}</span>
+                            <span className="log-time">{parseAppDate(log.timestamp).toLocaleString()}</span>
                             <span className="log-source">[{log.source}]</span>
                             <span className="log-message">{log.message}</span>
                         </div>

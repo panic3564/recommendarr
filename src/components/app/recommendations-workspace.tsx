@@ -4,7 +4,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { FeedbackProfile, Recommendation } from '@/lib/types';
 import type { Counts, RecommendationFilter } from './models';
 import { RecommendationDetail } from './recommendation-detail';
-import { formatFeedbackReason, getLearningHighlights, getRecommendationSignals } from './utils';
+import { formatFeedbackReason, getLearningHighlights, getRecommendationSignals, parseAppDate } from './utils';
 
 interface RecommendationsWorkspaceProps {
     recs: Recommendation[];
@@ -59,7 +59,9 @@ export function RecommendationsWorkspace({
             })
             .sort((a, b) => {
                 if (sortBy === 'rating') return (b.voteAverage || 0) - (a.voteAverage || 0);
-                return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+                const aTime = a.createdAt ? parseAppDate(a.createdAt).getTime() : 0;
+                const bTime = b.createdAt ? parseAppDate(b.createdAt).getTime() : 0;
+                return bTime - aTime;
             });
     }, [deferredQuery, recs, sortBy]);
 

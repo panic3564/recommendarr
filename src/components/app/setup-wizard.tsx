@@ -1,9 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { SetupDiscoveryStep } from './setup-discovery-step';
 import type { SettingsFormData } from './models';
-import { DEFAULT_SETTINGS_FORM, WATCH_HISTORY_PRECEDENCE_OPTIONS } from './models';
+import { DEFAULT_SETTINGS_FORM, WATCH_HISTORY_PRECEDENCE_OPTIONS, getChangedSettings, settingsFormFromResponse } from './models';
 
 interface SetupWizardProps {
     step: number;
@@ -19,6 +19,9 @@ export function SetupWizard({
     toast,
 }: SetupWizardProps) {
     const [form, setForm] = useState<SettingsFormData>({ ...DEFAULT_SETTINGS_FORM });
+    const [initialSnapshot, setInitialSnapshot] = useState('');
+    const [loaded, setLoaded] = useState(false);
+    const [secretFlags, setSecretFlags] = useState<Record<string, boolean>>({});
     const [testing, setTesting] = useState(false);
     const [testResult, setTestResult] = useState<boolean | null>(null);
     const [saving, setSaving] = useState(false);
@@ -30,6 +33,34 @@ export function SetupWizard({
         radarrRootFolders: [] as Array<{ id: number; path: string; freeSpace: number }>,
         seerrVersion: '',
     });
+
+    useEffect(() => {
+        fetch('/api/settings')
+            .then((response) => response.json())
+            .then((data) => {
+                const merged = settingsFormFromResponse(data);
+                setForm(merged);
+                setInitialSnapshot(JSON.stringify(merged));
+                setSecretFlags({
+                    media_server_api_key: Boolean(data.config?.mediaServer?.hasApiKey),
+                    floppy_api_key: Boolean(data.config?.floppy?.hasApiKey),
+                    sonarr_api_key: Boolean(data.config?.sonarr?.hasApiKey),
+                    radarr_api_key: Boolean(data.config?.radarr?.hasApiKey),
+                    seerr_api_key: Boolean(data.config?.seerr?.hasApiKey),
+                    ai_api_key: Boolean(data.config?.ai?.hasApiKey),
+                    tmdb_api_key: Boolean(data.config?.tmdb?.hasApiKey),
+                });
+                setLoaded(true);
+            })
+            .catch(() => setLoaded(true));
+    }, []);
+
+    const getDirtyPayload = () => {
+        const initialForm = initialSnapshot
+            ? JSON.parse(initialSnapshot) as SettingsFormData
+            : DEFAULT_SETTINGS_FORM;
+        return getChangedSettings(form, initialForm);
+    };
 
     const update = <K extends keyof SettingsFormData>(key: K, value: SettingsFormData[K]) => {
         setForm((prev) => ({ ...prev, [key]: value }));
@@ -83,7 +114,7 @@ export function SetupWizard({
             const response = await fetch('/api/test-connection', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ service, settings: form }),
+                body: JSON.stringify({ service, settings: getDirtyPayload() }),
             });
             const data = await response.json();
             if (!response.ok) {
@@ -108,20 +139,24 @@ export function SetupWizard({
     const finishSetup = async () => {
         setSaving(true);
         try {
-            await fetch('/api/settings', {
+            const response = await fetch('/api/settings', {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     settings: {
-                        ...form,
+                        ...getDirtyPayload(),
                         setup_complete: 'true',
                     },
                 }),
             });
+            const data = await response.json();
+            if (!response.ok || !data.success) {
+                throw new Error(data.error || 'Failed to save setup');
+            }
             toast('Setup complete', 'success');
             onComplete();
-        } catch {
-            toast('Failed to save setup', 'error');
+        } catch (error) {
+            toast((error as Error).message || 'Failed to save setup', 'error');
         } finally {
             setSaving(false);
         }
@@ -147,6 +182,14 @@ export function SetupWizard({
             : 'Test to discover Radarr defaults',
         seerr: discovery.seerrVersion ? `Seerr v${discovery.seerrVersion} connected` : 'Test to connect Seerr',
     };
+
+    if (!loaded) {
+        return (
+            <div className="app-loading-screen">
+                <span className="spinner spinner-lg" />
+            </div>
+        );
+    }
 
     return (
         <div className="setup-wizard refined">
@@ -180,7 +223,11 @@ export function SetupWizard({
                                 <button
                                     className="btn btn-primary"
                                     onClick={() => { setStep(1); setTestResult(null); }}
-                                    disabled={!form.media_server_url || !form.media_server_api_key || (form.media_server_type !== 'plex' && !form.media_server_user_id)}
+                                    disabled={
+                                        !form.media_server_url ||
+                                        (!form.media_server_api_key && !secretFlags.media_server_api_key) ||
+                                        (form.media_server_type !== 'plex' && !form.media_server_user_id)
+                                    }
                                 >
                                     Continue
                                 </button>
@@ -248,6 +295,22 @@ export function SetupWizard({
                             </label>
                         )}
 
+                        <label className="field-row">
+                            <span>TMDb API key (required)</span>
+                            <input
+                                type="password"
+                                value={form.tmdb_api_key}
+                                onChange={(event) => update('tmdb_api_key', event.target.value)}
+                                placeholder={secretFlags.tmdb_api_key ? 'Configured — leave blank to keep' : 'Paste your TMDb API key'}
+                            />
+                        </label>
+                        <div className="field-row">
+                            <button className="btn btn-ghost" onClick={() => testConnection('tmdb')} disabled={testing || (!form.tmdb_api_key && !secretFlags.tmdb_api_key)}>
+                                {testing ? 'Testing...' : 'Test TMDb connection'}
+                            </button>
+                            <p className="helper-copy">TMDb supplies metadata and discovery for every engine run. You can also set TMDB_API_KEY on the container.</p>
+                        </div>
+
                         <label className="toggle-card">
                             <div>
                                 <strong>Also connect Floppy (optional)</strong>
@@ -309,7 +372,7 @@ export function SetupWizard({
                     <SetupDiscoveryStep
                         eyebrow="Step 2"
                         title="Connect Sonarr"
-                        description="Test once to discover default profiles and root folders instead of typing them later."
+                        description="Optional: test to discover default profiles and root folders, or leave this blank to skip Sonarr."
                         discovery={<p>{discoverySummary.sonarr}</p>}
                         footer={
                             <>
@@ -317,8 +380,8 @@ export function SetupWizard({
                                 <button className="btn btn-ghost" onClick={() => testConnection('sonarr')} disabled={testing || !form.sonarr_url}>
                                     {testing ? 'Testing...' : testResult === true ? 'Connected' : 'Test connection'}
                                 </button>
-                                <button className="btn btn-primary" onClick={() => { setStep(2); setTestResult(null); }} disabled={!form.sonarr_url || !form.sonarr_api_key}>
-                                    Continue
+                                <button className="btn btn-primary" onClick={() => { setStep(2); setTestResult(null); }}>
+                                    {form.sonarr_url ? 'Continue' : 'Skip Sonarr'}
                                 </button>
                             </>
                         }
@@ -376,8 +439,8 @@ export function SetupWizard({
                                 <button className="btn btn-ghost" onClick={() => testConnection('radarr')} disabled={testing || !form.radarr_url}>
                                     {testing ? 'Testing...' : testResult === true ? 'Connected' : 'Test connection'}
                                 </button>
-                                <button className="btn btn-primary" onClick={() => { setStep(3); setTestResult(null); }} disabled={!form.radarr_url || !form.radarr_api_key}>
-                                    Continue
+                                <button className="btn btn-primary" onClick={() => { setStep(3); setTestResult(null); }}>
+                                    {form.radarr_url ? 'Continue' : 'Skip Radarr'}
                                 </button>
                             </>
                         }
@@ -435,8 +498,8 @@ export function SetupWizard({
                                 <button className="btn btn-ghost" onClick={() => testConnection('seerr')} disabled={testing || !form.seerr_url}>
                                     {testing ? 'Testing...' : testResult === true ? 'Connected' : 'Test connection'}
                                 </button>
-                                <button className="btn btn-primary" onClick={() => { setStep(4); setTestResult(null); }} disabled={!form.seerr_url || !form.seerr_api_key}>
-                                    Continue
+                                <button className="btn btn-primary" onClick={() => { setStep(4); setTestResult(null); }}>
+                                    {form.seerr_url ? 'Continue' : 'Skip Seerr'}
                                 </button>
                             </>
                         }
@@ -462,7 +525,7 @@ export function SetupWizard({
                         eyebrow="Step 5"
                         title="Optional AI blend"
                         description="Enable AI-assisted ranking now, or skip it and rely on TMDb until you are ready."
-                        discovery={<p>TMDb is already configured for the baseline recommendation flow.</p>}
+                        discovery={<p>AI ranking is optional. TMDb discovery and all connection settings remain editable later.</p>}
                         footer={
                             <>
                                 <button className="btn btn-ghost" onClick={() => setStep(3)}>Back</button>
@@ -559,9 +622,15 @@ export function SetupWizard({
                             </div>
                             <div className="review-card">
                                 <span>Seerr</span>
-                                <strong>{form.seerr_url || 'Not set'}</strong>
-                                <p>{discovery.seerrVersion ? `Seerr v${discovery.seerrVersion}` : 'Recommendations route through Seerr'}</p>
-                                <small>Seerr forwards requests to Sonarr and Radarr</small>
+                                <strong>{form.seerr_url || 'Not connected'}</strong>
+                                <p>{discovery.seerrVersion ? `Seerr v${discovery.seerrVersion}` : form.seerr_url ? 'Requests will route through Seerr' : 'Requests will use Sonarr and Radarr directly'}</p>
+                                <small>{form.seerr_url ? 'Seerr forwards requests to Sonarr and Radarr' : 'Can be connected later in Settings'}</small>
+                            </div>
+                            <div className="review-card">
+                                <span>TMDb</span>
+                                <strong>{form.tmdb_api_key || secretFlags.tmdb_api_key ? 'Configured' : 'Not configured'}</strong>
+                                <p>{form.tmdb_api_key || secretFlags.tmdb_api_key ? 'Metadata and discovery enabled' : 'Add an API key in Settings before running discovery'}</p>
+                                <small>Used for recommendations, genres, ratings, and streaming providers</small>
                             </div>
                             <div className="review-card">
                                 <span>AI blend</span>

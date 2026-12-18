@@ -174,6 +174,12 @@ class PlexConnector implements MediaServerConnector {
             }
         }
 
+        items.sort((a, b) => {
+            const aTime = a.lastPlayedDate ? new Date(a.lastPlayedDate).getTime() : 0;
+            const bTime = b.lastPlayedDate ? new Date(b.lastPlayedDate).getTime() : 0;
+            return bTime - aTime;
+        });
+
         addLog({ level: 'INFO', message: `Fetched ${items.length} watched items from Plex`, source: 'plex' });
         return items.slice(0, limit);
     }

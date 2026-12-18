@@ -51,6 +51,12 @@ function loadSettings(): Record<string, string> {
     return settingsCache;
   }
 
+  if (!fs.existsSync(path.resolve(DB_PATH))) {
+    settingsCache = {};
+    settingsCacheTime = now;
+    return settingsCache;
+  }
+
   try {
     const db = getSettingsDb();
     const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
@@ -216,6 +222,10 @@ export function getConfig() {
 
 export type AppConfig = ReturnType<typeof getConfig>;
 
+export function getDatabasePath(): string {
+  return DB_PATH;
+}
+
 export function getConfigWithOverrides(overrides: Record<string, string> = {}): AppConfig {
   const config = getConfig();
 
@@ -296,6 +306,3 @@ export function getConfigWithOverrides(overrides: Record<string, string> = {}): 
     },
   };
 }
-
-// Backward-compatible static export (reads once, used by modules that import `config`)
-export const config = getConfig();
